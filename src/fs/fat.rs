@@ -168,7 +168,7 @@ impl Reader<'_, '_> {
 
     fn directory(&mut self, bytes: &[u8], folder: &str, deleted_parent: bool, depth: usize) -> io::Result<()> {
         let mut long_parts: Vec<&[u8]> = Vec::new();
-        for e in bytes.chunks_exact(32) {
+        for e in bytes.as_chunks::<32>().0 {
             if e[0] == 0x00 {
                 break; // end of directory
             }
@@ -212,7 +212,7 @@ impl Reader<'_, '_> {
         let len = (self.layout.cluster * 16).min(256 * 1024);
         let bytes = self.w.bytes(offset, len as usize)?.to_vec();
         // Some writers put long-name entries even before ".", so skip those.
-        let dot = bytes.chunks_exact(32).find(|e| e[11] != LONG_NAME);
+        let dot = bytes.as_chunks::<32>().0.iter().find(|e| e[11] != LONG_NAME);
         Ok(if dot.is_some_and(|e| &e[..11] == b".          ") { bytes } else { Vec::new() })
     }
 

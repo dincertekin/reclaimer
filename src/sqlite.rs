@@ -231,7 +231,7 @@ impl Database {
 
 /// The WAL's running checksum over 8-byte steps.
 fn wal_checksum(bytes: &[u8], big_endian: bool, (mut s0, mut s1): (u32, u32)) -> (u32, u32) {
-    for step in bytes.chunks_exact(8) {
+    for step in bytes.as_chunks::<8>().0 {
         let word = |b: &[u8]| {
             let b: [u8; 4] = b.try_into().unwrap();
             if big_endian { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) }

@@ -115,7 +115,7 @@ impl Reader<'_, '_> {
 
     /// The allocation bitmap is itself described by an entry in the root.
     fn load_bitmap(&mut self, root: &[u8]) -> io::Result<()> {
-        if let Some(e) = root.chunks_exact(32).find(|e| e[0] == BITMAP) {
+        if let Some(e) = root.as_chunks::<32>().0.iter().find(|e| e[0] == BITMAP) {
             let (first, len) = (le32(e, 20), le64(e, 24));
             self.bitmap = self.chain(first, len)?;
             self.bitmap.truncate(len as usize);
@@ -124,10 +124,10 @@ impl Reader<'_, '_> {
     }
 
     fn directory(&mut self, bytes: &[u8], folder: &str, deleted_parent: bool, depth: usize) -> io::Result<()> {
-        let entries: Vec<&[u8]> = bytes.chunks_exact(32).collect();
+        let entries: &[[u8; 32]] = bytes.as_chunks::<32>().0;
         let mut i = 0;
         while i < entries.len() {
-            let e = entries[i];
+            let e = &entries[i];
             if e[0] == 0x00 {
                 break; // end of directory
             }

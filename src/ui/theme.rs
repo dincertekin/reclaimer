@@ -56,10 +56,10 @@ pub fn install(ctx: &egui::Context) {
     v.extreme_bg_color = SURFACE; // text field background
     v.override_text_color = Some(BLACK);
     v.selection.bg_fill = HOVER;
-    v.selection.stroke = Stroke::new(1.0, BLACK);
-    v.text_cursor.stroke = Stroke::new(1.5, BLACK);
+    v.selection.stroke = Stroke::new(1.0_f32, BLACK);
+    v.text_cursor.stroke = Stroke::new(1.5_f32, BLACK);
     v.text_edit_bg_color = Some(SURFACE);
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE); // panel separators
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE); // panel separators
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.bg_stroke = Stroke::NONE;
         w.corner_radius = CornerRadius::same(8);
@@ -69,7 +69,7 @@ pub fn install(ctx: &egui::Context) {
     v.widgets.hovered.weak_bg_fill = HOVER;
     v.window_shadow = egui::Shadow::NONE;
     v.popup_shadow = egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(24) };
-    v.window_stroke = Stroke::new(1.0, LINE);
+    v.window_stroke = Stroke::new(1.0_f32, LINE);
     style.spacing.item_spacing = Vec2::new(8.0, 8.0);
     style.spacing.button_padding = Vec2::new(12.0, 6.0);
     style.spacing.menu_margin = egui::Margin::same(6);
@@ -112,7 +112,7 @@ pub fn menu_item(ui: &mut Ui, label: &str, checked: bool) -> Response {
     }
     if checked {
         let c = egui::pos2(rect.left() + 16.0, rect.center().y);
-        let stroke = Stroke::new(1.75, BLACK);
+        let stroke = Stroke::new(1.75_f32, BLACK);
         ui.painter().line_segment([c + Vec2::new(-4.0, 0.0), c + Vec2::new(-1.0, 3.5)], stroke);
         ui.painter().line_segment([c + Vec2::new(-1.0, 3.5), c + Vec2::new(5.0, -4.0)], stroke);
     }
@@ -124,7 +124,7 @@ pub fn menu_item(ui: &mut Ui, label: &str, checked: bool) -> Response {
 /// A hairline between groups in a dropdown menu.
 pub fn menu_separator(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(MENU_WIDTH, 11.0), Sense::hover());
-    ui.painter().hline(rect.shrink2(Vec2::new(8.0, 0.0)).x_range(), rect.center().y, Stroke::new(1.0, LINE));
+    ui.painter().hline(rect.shrink2(Vec2::new(8.0, 0.0)).x_range(), rect.center().y, Stroke::new(1.0_f32, LINE));
 }
 
 /// Inline text that acts like a link.
@@ -133,7 +133,7 @@ pub fn link(ui: &mut Ui, label: &str, size: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::click());
     ui.painter().galley(rect.min, galley, BLACK);
     if response.hovered() {
-        ui.painter().hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, BLACK));
+        ui.painter().hline(rect.x_range(), rect.bottom(), Stroke::new(1.0_f32, BLACK));
     }
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, true, label));
     response.on_hover_cursor(CursorIcon::PointingHand)

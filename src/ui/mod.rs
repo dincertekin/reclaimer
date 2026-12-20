@@ -370,7 +370,7 @@ impl eframe::App for ReclaimerApp {
             painter.rect_stroke(
                 window.shrink(16.0),
                 egui::CornerRadius::same(theme::RADIUS + 4),
-                egui::Stroke::new(2.0, theme::BLACK),
+                egui::Stroke::new(2.0_f32, theme::BLACK),
                 egui::StrokeKind::Inside,
             );
             painter.text(window.center(), egui::Align2::CENTER_CENTER, "Drop to scan this disk image", theme::semibold(20.0), theme::BLACK);

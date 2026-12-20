@@ -225,7 +225,7 @@ fn draw_card(ui: &mut Ui, card: &Card) -> egui::Response {
 
     let fill = if response.hovered() && !card.selected && card.enabled { SURFACE } else { WHITE };
     ui.painter().rect_filled(rect, CornerRadius::same(RADIUS + 4), fill);
-    let (stroke_color, stroke_w) = if card.selected { (BLACK, 2.0) } else { (LINE, 1.0) };
+    let (stroke_color, stroke_w) = if card.selected { (BLACK, 2.0_f32) } else { (LINE, 1.0) };
     ui.painter().rect_stroke(rect, CornerRadius::same(RADIUS + 4), egui::Stroke::new(stroke_w, stroke_color), egui::StrokeKind::Inside);
 
     let icon_rect = Rect::from_center_size(rect.center_top() + vec2(0.0, 52.0), vec2(44.0, 44.0));

@@ -325,7 +325,7 @@ impl ReclaimerApp {
         }
         for (label, value) in rows {
             let (row, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
-            ui.painter().hline(row.x_range(), row.top(), Stroke::new(1.0, LINE));
+            ui.painter().hline(row.x_range(), row.top(), Stroke::new(1.0_f32, LINE));
             let label_rect = ui.painter().text(row.left_center(), Align2::LEFT_CENTER, label, regular(13.0), GRAY_1);
             let room = width - label_rect.width() - 16.0;
             text_truncated(ui, row.right_center(), Align2::RIGHT_CENTER, &value, regular(13.0), BLACK, room);
