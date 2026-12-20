@@ -51,16 +51,23 @@ fn gpt(w: &mut Window) -> io::Result<Vec<(u64, u64)>> {
         if &header[..8] != b"EFI PART" {
             continue;
         }
-        let table = le64(&header, 72) * block;
+        // Every number here comes from disk and may be corrupt: check before
+        // multiplying, so a bad header can't overflow into a wrong offset.
+        let Some(table) = le64(&header, 72).checked_mul(block) else { continue };
         let count = le32(&header, 80).min(256) as u64;
-        let entry_size = le32(&header, 84).max(128) as u64;
+        // The spec allows 128 × 2ⁿ; anything outside 128..=4096 is corrupt.
+        let entry_size = le32(&header, 84) as u64;
+        if !(128..=4096).contains(&entry_size) {
+            continue;
+        }
         let bytes = w.bytes(table, (count * entry_size) as usize)?.to_vec();
         let volumes = bytes
             .chunks_exact(entry_size as usize)
             .filter(|e| e[..16].iter().any(|&b| b != 0)) // unused entries are all zero
             .filter_map(|e| {
                 let (first, last) = (le64(e, 32), le64(e, 40));
-                (last >= first).then(|| (first * block, (last - first + 1) * block))
+                let len = last.checked_sub(first)?.checked_add(1)?.checked_mul(block)?;
+                Some((first.checked_mul(block)?, len))
             })
             .collect();
         return Ok(volumes);

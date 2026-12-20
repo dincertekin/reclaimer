@@ -208,3 +208,17 @@ fn timestamps() {
     assert_eq!(Timestamp::from_dos(0x5D67, 0x05A7), Some(Timestamp { year: 2026, month: 11, day: 7, hour: 0, minute: 45 }));
     assert_eq!(Timestamp::from_dos(0, 0), None);
 }
+
+/// A GPT header whose table offset overflows when turned into bytes.
+#[test]
+fn gpt_with_an_impossible_table_offset() {
+    let mut image = vec![0u8; 8192];
+    image[446 + 4] = 0xEE; // protective MBR
+    image[446 + 12..446 + 16].copy_from_slice(&1u32.to_le_bytes());
+    image[510..512].copy_from_slice(&[0x55, 0xAA]);
+    image[512..520].copy_from_slice(b"EFI PART");
+    image[512 + 72..512 + 80].copy_from_slice(&u64::MAX.to_le_bytes());
+    image[512 + 80..512 + 84].copy_from_slice(&4u32.to_le_bytes());
+    image[512 + 84..512 + 88].copy_from_slice(&128u32.to_le_bytes());
+    assert!(analyze(&mut image).unwrap().is_empty());
+}
