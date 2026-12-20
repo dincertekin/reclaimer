@@ -6,7 +6,7 @@
 //! of pages whose leaves hold rows, and a row too big for its page continues
 //! on a chain of overflow pages. Format: https://www.sqlite.org/fileformat.html
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,7 +84,12 @@ impl Database {
         if !page_size.is_power_of_two() || page_size < 512 {
             return Err(bad("page size"));
         }
-        let usable = page_size - bytes[20] as usize;
+        // SQLite requires at least 480 usable bytes per page; the payload
+        // arithmetic below relies on it.
+        let usable = page_size.saturating_sub(bytes[20] as usize);
+        if usable < 480 {
+            return Err(bad("reserved space"));
+        }
         Ok(Self { bytes, page_size, usable, overlay: HashMap::new() })
     }
 
@@ -134,7 +139,7 @@ impl Database {
     pub fn table(&self, name: &str) -> io::Result<Table> {
         // Page 1 holds the schema: rows of (type, name, tbl_name, rootpage, sql).
         let mut schema = Vec::new();
-        self.walk(1, 0, &mut |_, row| schema.push(row))?;
+        self.walk(1, 0, &mut HashSet::new(), &mut |_, row| schema.push(row))?;
         let entry = schema
             .iter()
             .find(|r| r.first().and_then(Value::as_text) == Some("table") && r.get(1).and_then(Value::as_text).is_some_and(|n| n.eq_ignore_ascii_case(name)))
@@ -144,7 +149,7 @@ impl Database {
         let rowid_column = entry.get(4).and_then(Value::as_text).and_then(rowid_alias);
 
         let mut rows = Vec::new();
-        self.walk(root, 0, &mut |rowid, mut row| {
+        self.walk(root, 0, &mut HashSet::new(), &mut |rowid, mut row| {
             row.resize(columns.len().max(row.len()), Value::Null);
             // An INTEGER PRIMARY KEY column is stored as NULL; its value is the rowid.
             if let Some(i) = rowid_column
@@ -165,12 +170,18 @@ impl Database {
         self.bytes.get(start..start + self.page_size).ok_or_else(|| bad("page past end of file"))
     }
 
-    /// Visits every row of the table B-tree rooted at `number`.
-    fn walk(&self, number: u32, depth: usize, visit: &mut dyn FnMut(i64, Vec<Value>)) -> io::Result<()> {
+    /// Visits every row of the table B-tree rooted at `number`. Offsets
+    /// inside a page come from the file and may be damaged, so every read is
+    /// checked; `seen` stops a damaged tree that points back at itself.
+    fn walk(&self, number: u32, depth: usize, seen: &mut HashSet<u32>, visit: &mut dyn FnMut(i64, Vec<Value>)) -> io::Result<()> {
         if depth > MAX_DEPTH {
             return Err(bad("tree too deep"));
         }
+        if !seen.insert(number) {
+            return Err(bad("loop in tree"));
+        }
         let page = self.page(number)?;
+        let past_end = || bad("cell past end of page");
         let header = if number == 1 { 100 } else { 0 }; // page 1 starts with the file header
         let kind = page[header];
         let cells = u16::from_be_bytes([page[header + 3], page[header + 4]]) as usize;
@@ -182,21 +193,22 @@ impl Database {
 
         for i in 0..cells {
             let at = pointers + 2 * i;
-            let cell = u16::from_be_bytes([page[at], page[at + 1]]) as usize;
+            let cell = page.get(at..at + 2).ok_or_else(past_end)?;
+            let cell = u16::from_be_bytes([cell[0], cell[1]]) as usize;
             if interior {
                 // Interior cell: child page, then a rowid key we don't need.
-                let child = u32::from_be_bytes(page[cell..cell + 4].try_into().unwrap());
-                self.walk(child, depth + 1, visit)?;
+                let child = be32(page.get(cell..).ok_or_else(past_end)?).ok_or_else(past_end)?;
+                self.walk(child, depth + 1, seen, visit)?;
             } else {
-                let (payload_len, n1) = varint(&page[cell..]);
-                let (rowid, n2) = varint(&page[cell + n1..]);
+                let (payload_len, n1) = varint(page.get(cell..).ok_or_else(past_end)?);
+                let (rowid, n2) = varint(page.get(cell + n1..).ok_or_else(past_end)?);
                 let payload = self.payload(page, cell + n1 + n2, payload_len as usize)?;
                 visit(rowid as i64, record(&payload)?);
             }
         }
         if interior {
-            let right = u32::from_be_bytes(page[header + 8..header + 12].try_into().unwrap());
-            self.walk(right, depth + 1, visit)?;
+            let right = be32(&page[header + 8..]).ok_or_else(past_end)?;
+            self.walk(right, depth + 1, seen, visit)?;
         }
         Ok(())
     }
@@ -204,6 +216,11 @@ impl Database {
     /// A row's bytes: the part stored in the page, plus overflow pages.
     fn payload(&self, page: &[u8], at: usize, len: usize) -> io::Result<Vec<u8>> {
         let u = self.usable;
+        // A row can't be bigger than the whole database: a damaged length
+        // would otherwise follow overflow pages until memory runs out.
+        if len > self.bytes.len() + self.overlay.len() * self.page_size {
+            return Err(bad("row longer than the database"));
+        }
         let max_local = u - 35;
         let local = if len <= max_local {
             len
@@ -214,7 +231,7 @@ impl Database {
         };
         let mut out = page.get(at..at + local).ok_or_else(|| bad("cell past end of page"))?.to_vec();
         if local < len {
-            let mut next = u32::from_be_bytes(page[at + local..at + local + 4].try_into().unwrap());
+            let mut next = be32(&page[at + local..]).ok_or_else(|| bad("cell past end of page"))?;
             while out.len() < len {
                 if next == 0 {
                     return Err(bad("overflow chain ends early"));
@@ -227,6 +244,11 @@ impl Database {
         }
         Ok(out)
     }
+}
+
+/// A big-endian u32 from the first four bytes, if there are four.
+fn be32(b: &[u8]) -> Option<u32> {
+    Some(u32::from_be_bytes(b.get(..4)?.try_into().ok()?))
 }
 
 /// The WAL's running checksum over 8-byte steps.
@@ -264,7 +286,7 @@ fn record(payload: &[u8]) -> io::Result<Vec<Value>> {
     let mut body = header_len;
     let mut values = Vec::new();
     while pos < header_len {
-        let (kind, n) = varint(&payload[pos..]);
+        let (kind, n) = varint(payload.get(pos..).ok_or_else(|| bad("row header past end of row"))?);
         pos += n;
         let size = match kind {
             0 | 8 | 9 => 0,
@@ -272,7 +294,8 @@ fn record(payload: &[u8]) -> io::Result<Vec<Value>> {
             k if k >= 12 => ((k - 12) / 2) as usize,
             _ => return Err(bad("reserved type code")),
         };
-        let bytes = payload.get(body..body + size).ok_or_else(|| bad("value past end of row"))?;
+        let end = body.checked_add(size).ok_or_else(|| bad("value past end of row"))?;
+        let bytes = payload.get(body..end).ok_or_else(|| bad("value past end of row"))?;
         body += size;
         let int = || {
             let shift = 64 - 8 * size as u32;
@@ -294,6 +317,9 @@ fn record(payload: &[u8]) -> io::Result<Vec<Value>> {
 /// Column names from a CREATE TABLE statement.
 fn column_names(sql: &str) -> Vec<String> {
     let (Some(open), Some(close)) = (sql.find('('), sql.rfind(')')) else { return Vec::new() };
+    if close < open {
+        return Vec::new();
+    }
     let mut columns = Vec::new();
     let (mut depth, mut start) = (0, open + 1);
     let body = &sql[..close];
@@ -405,5 +431,20 @@ mod tests {
     fn rejects_other_files() {
         assert!(Database::open(b"not a database".repeat(10)).is_err());
         assert!(test_db().table("missing").is_err());
+    }
+
+    /// An interior page that points back at itself must not loop forever.
+    #[test]
+    fn a_tree_that_loops_is_an_error() {
+        let mut bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/sqlite-test.db")).unwrap();
+        let db = Database::open(bytes.clone()).unwrap();
+        let mut schema = Vec::new();
+        db.walk(1, 0, &mut HashSet::new(), &mut |_, row| schema.push(row)).unwrap();
+        let root = schema.iter().find(|r| r[1].as_text() == Some("items")).unwrap()[3].as_int().unwrap() as usize;
+        let page = (root - 1) * db.page_size;
+        assert_eq!(bytes[page], 0x05, "items needs an interior root page");
+        bytes[page + 8..page + 12].copy_from_slice(&(root as u32).to_be_bytes()); // right child: itself
+        let err = Database::open(bytes).unwrap().table("items").err().unwrap();
+        assert!(err.to_string().contains("loop"), "{err}");
     }
 }
