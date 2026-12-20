@@ -9,6 +9,8 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 
+mod deleted;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Null,
@@ -50,6 +52,8 @@ pub struct Database {
     usable:    usize, // page size minus space reserved at the end of each page
     /// Newer versions of pages, from the write-ahead log.
     overlay:   HashMap<u32, Vec<u8>>,
+    /// The whole log, kept because its older frames can hold deleted rows.
+    wal:       Vec<u8>,
 }
 
 const MAX_DEPTH: usize = 64;
@@ -69,6 +73,7 @@ impl Database {
         let mut db = Self::open_main(bytes)?;
         if let Some(wal) = wal {
             db.apply_wal(wal);
+            db.wal = wal.to_vec();
         }
         Ok(db)
     }
@@ -90,7 +95,7 @@ impl Database {
         if usable < 480 {
             return Err(bad("reserved space"));
         }
-        Ok(Self { bytes, page_size, usable, overlay: HashMap::new() })
+        Ok(Self { bytes, page_size, usable, overlay: HashMap::new(), wal: Vec::new() })
     }
 
     /// The log is a header and a series of frames, each a page number plus
@@ -137,16 +142,9 @@ impl Database {
     /// Every row of the named table. Older rows written before an
     /// `ALTER TABLE ... ADD COLUMN` are padded with `Null`.
     pub fn table(&self, name: &str) -> io::Result<Table> {
-        // Page 1 holds the schema: rows of (type, name, tbl_name, rootpage, sql).
-        let mut schema = Vec::new();
-        self.walk(1, 0, &mut HashSet::new(), &mut |_, row| schema.push(row))?;
-        let entry = schema
-            .iter()
-            .find(|r| r.first().and_then(Value::as_text) == Some("table") && r.get(1).and_then(Value::as_text).is_some_and(|n| n.eq_ignore_ascii_case(name)))
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no table {name}")))?;
-        let root = entry.get(3).and_then(Value::as_int).ok_or_else(|| bad("root page"))? as u32;
-        let columns = entry.get(4).and_then(Value::as_text).map(column_names).unwrap_or_default();
-        let rowid_column = entry.get(4).and_then(Value::as_text).and_then(rowid_alias);
+        let (root, sql) = self.schema(name)?;
+        let columns = column_names(&sql);
+        let rowid_column = rowid_alias(&sql);
 
         let mut rows = Vec::new();
         self.walk(root, 0, &mut HashSet::new(), &mut |rowid, mut row| {
@@ -160,6 +158,20 @@ impl Database {
             rows.push(row);
         })?;
         Ok(Table { columns, rows })
+    }
+
+    /// A table's root page and its CREATE TABLE statement. Page 1 holds the
+    /// schema: rows of (type, name, tbl_name, rootpage, sql).
+    fn schema(&self, name: &str) -> io::Result<(u32, String)> {
+        let mut schema = Vec::new();
+        self.walk(1, 0, &mut HashSet::new(), &mut |_, row| schema.push(row))?;
+        let entry = schema
+            .iter()
+            .find(|r| r.first().and_then(Value::as_text) == Some("table") && r.get(1).and_then(Value::as_text).is_some_and(|n| n.eq_ignore_ascii_case(name)))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no table {name}")))?;
+        let root = entry.get(3).and_then(Value::as_int).ok_or_else(|| bad("root page"))? as u32;
+        let sql = entry.get(4).and_then(Value::as_text).unwrap_or_default().to_string();
+        Ok((root, sql))
     }
 
     fn page(&self, number: u32) -> io::Result<&[u8]> {
@@ -288,30 +300,41 @@ fn record(payload: &[u8]) -> io::Result<Vec<Value>> {
     while pos < header_len {
         let (kind, n) = varint(payload.get(pos..).ok_or_else(|| bad("row header past end of row"))?);
         pos += n;
-        let size = match kind {
-            0 | 8 | 9 => 0,
-            1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 6, 6 | 7 => 8,
-            k if k >= 12 => ((k - 12) / 2) as usize,
-            _ => return Err(bad("reserved type code")),
-        };
+        let size = value_size(kind).ok_or_else(|| bad("reserved type code"))?;
         let end = body.checked_add(size).ok_or_else(|| bad("value past end of row"))?;
         let bytes = payload.get(body..end).ok_or_else(|| bad("value past end of row"))?;
         body += size;
-        let int = || {
-            let shift = 64 - 8 * size as u32;
-            ((bytes.iter().fold(0u64, |v, &b| (v << 8) | b as u64) << shift) as i64) >> shift // sign-extend
-        };
-        values.push(match kind {
-            0 => Value::Null,
-            1..=6 => Value::Int(int()),
-            7 => Value::Real(f64::from_be_bytes(bytes.try_into().unwrap())),
-            8 => Value::Int(0),
-            9 => Value::Int(1),
-            k if k % 2 == 0 => Value::Blob(bytes.to_vec()),
-            _ => Value::Text(String::from_utf8_lossy(bytes).into_owned()),
-        });
+        values.push(decode(kind, bytes));
     }
     Ok(values)
+}
+
+/// How many body bytes a value of this serial type takes; `None` for the
+/// reserved types 10 and 11.
+fn value_size(kind: u64) -> Option<usize> {
+    Some(match kind {
+        0 | 8 | 9 => 0,
+        1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 6, 6 | 7 => 8,
+        k if k >= 12 => usize::try_from((k - 12) / 2).ok()?,
+        _ => return None,
+    })
+}
+
+/// A value from its serial type and exactly `value_size(kind)` bytes.
+fn decode(kind: u64, bytes: &[u8]) -> Value {
+    let int = || {
+        let shift = 64 - 8 * bytes.len() as u32;
+        ((bytes.iter().fold(0u64, |v, &b| (v << 8) | b as u64) << shift) as i64) >> shift // sign-extend
+    };
+    match kind {
+        0 => Value::Null,
+        1..=6 => Value::Int(int()),
+        7 => Value::Real(f64::from_be_bytes(bytes.try_into().unwrap_or_default())),
+        8 => Value::Int(0),
+        9 => Value::Int(1),
+        k if k % 2 == 0 => Value::Blob(bytes.to_vec()),
+        _ => Value::Text(String::from_utf8_lossy(bytes).into_owned()),
+    }
 }
 
 /// Column names from a CREATE TABLE statement.
