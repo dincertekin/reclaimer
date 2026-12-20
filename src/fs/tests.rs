@@ -117,14 +117,17 @@ fn fat32_written_by_another_implementation() {
     assert_eq!(volume.files.len(), 2);
 }
 
-#[test]
-fn ntfs_in_an_mbr_partition() {
+const NTFS_MODIFIED: i64 = 1_794_019_500;
+
+/// A small NTFS volume in an MBR partition, built by hand: no tool here can
+/// format NTFS.
+fn ntfs_image() -> Vec<u8> {
     use ntfs::build::*;
     const DATA: u32 = 0x80;
     const DIR: u16 = 0x02;
     const IN_USE: u16 = 0x01;
     let (first, second) = photos();
-    let modified = 1_794_019_500;
+    let modified = NTFS_MODIFIED;
 
     let clusters = 160u64;
     let mut vol = vec![0u8; (clusters * CLUSTER) as usize];
@@ -168,6 +171,15 @@ fn ntfs_in_an_mbr_partition() {
     image[446 + 12..446 + 16].copy_from_slice(&((vol.len() / 512) as u32).to_le_bytes());
     image[510..512].copy_from_slice(&[0x55, 0xAA]);
     image.extend(vol);
+    image
+}
+
+#[test]
+fn ntfs_in_an_mbr_partition() {
+    use ntfs::build::CLUSTER;
+    let (first, second) = photos();
+    let modified = NTFS_MODIFIED;
+    let mut image = ntfs_image();
 
     let volume = only_volume(&mut image);
     assert_eq!(volume.filesystem, "NTFS");
@@ -207,6 +219,36 @@ fn timestamps() {
     assert_eq!(Timestamp::from_unix(951_782_400), Timestamp { year: 2000, month: 2, day: 29, hour: 0, minute: 0 });
     assert_eq!(Timestamp::from_dos(0x5D67, 0x05A7), Some(Timestamp { year: 2026, month: 11, day: 7, hour: 0, minute: 45 }));
     assert_eq!(Timestamp::from_dos(0, 0), None);
+}
+
+/// Damaged volumes must give errors or fewer files, never a crash.
+#[test]
+fn damaged_volumes_never_panic() {
+    let mut fat32 = std::io::Cursor::new(vec![0u8; 34 << 20]);
+    let options = fatfs::FormatVolumeOptions::new().fat_type(fatfs::FatType::Fat32).bytes_per_cluster(512);
+    fatfs::format_volume(&mut fat32, options).unwrap();
+    {
+        let fs = fatfs::FileSystem::new(&mut fat32, fatfs::FsOptions::new()).unwrap();
+        let root = fs.root_dir();
+        root.create_dir("DCIM").unwrap();
+        root.create_file("DCIM/IMG_0001.JPG").unwrap().write_all(&photos().0).unwrap();
+        root.remove("DCIM/IMG_0001.JPG").unwrap();
+    }
+    let volumes = [
+        (read("testdata/fat12.img"), 128 << 10),
+        (read("testdata/fat16.img"), 128 << 10),
+        (read("testdata/exfat.img"), 128 << 10),
+        (fat32.into_inner(), 128 << 10),
+        (ntfs_image(), (1 << 20) + (80 << 10)), // past the MBR gap, into the MFT
+    ];
+    let mut rng = crate::fuzz::Rng::new(0x9E37_79B9_7F4A_7C15);
+    for (good, hot) in &volumes {
+        for _ in 0..crate::fuzz::rounds(10) {
+            let mut image = good.clone();
+            rng.damage(&mut image, *hot);
+            let _ = analyze(&mut image);
+        }
+    }
 }
 
 /// A GPT header whose table offset overflows when turned into bytes.

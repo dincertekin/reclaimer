@@ -8,6 +8,8 @@ mod phone;
 mod scanner;
 mod sqlite;
 mod ui;
+#[cfg(test)]
+mod fuzz;
 
 fn main() -> eframe::Result<()> {
     // `Reclaimer --diagnose`: print what Reclaimer can see, for bug reports.

@@ -433,6 +433,27 @@ mod tests {
         assert!(test_db().table("missing").is_err());
     }
 
+    /// Damaged databases (common in old backups) must give errors, never a crash.
+    #[test]
+    fn damaged_databases_never_panic() {
+        let dir = env!("CARGO_MANIFEST_DIR");
+        let read = |name: &str| std::fs::read(format!("{dir}/testdata/{name}")).unwrap();
+        let (plain, main, wal) = (read("sqlite-test.db"), read("sqlite-wal.db"), read("sqlite-wal.db-wal"));
+        let mut rng = crate::fuzz::Rng::new(0x1234_5678_9ABC_DEF1);
+        for round in 0..crate::fuzz::rounds(300) {
+            let (mut db, mut log) = (if round % 3 == 0 { plain.clone() } else { main.clone() }, wal.clone());
+            match round % 3 {
+                2 => rng.damage(&mut log, 8192),
+                _ => rng.damage(&mut db, 8192),
+            }
+            let log = (round % 3 != 0).then_some(&log[..]);
+            if let Ok(db) = Database::open_with_wal(db, log) {
+                let _ = db.table("items");
+                let _ = db.table("ZASSET");
+            }
+        }
+    }
+
     /// An interior page that points back at itself must not loop forever.
     #[test]
     fn a_tree_that_loops_is_an_error() {

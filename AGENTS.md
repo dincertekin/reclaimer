@@ -53,7 +53,8 @@ cargo clippy --all-targets          # must be clean, no warnings
 If you change Windows-only or Linux-only code, also run the cross-check from
 [docs/development.md](docs/development.md#releasing). Add tests for new
 behaviour. Formats and file systems are tested against fixtures made by
-independent tools, never by Reclaimer itself.
+independent tools, never by Reclaimer itself. After changing a parser, run
+`FUZZ_N=5000 cargo test never_panic`.
 
 ## Commits: Conventional Commits
 

@@ -77,6 +77,15 @@ itself:
 | `testdata/sqlite-*.db`, `photo.heic` | SQLite, `sips` | `testdata/make-sqlite.py` |
 | `testdata/iphone-backups/` | Python, in Finder's backup layout | `testdata/make-iphone-backup.py` |
 
+Parsers must never crash on damaged data. The `never_panic` tests damage
+the fixtures at random (with a fixed seed, so failures reproduce) and feed
+them to the file system readers, the carvers and the SQLite reader. For a
+longer search, run them in debug mode, which also catches integer overflow:
+
+```bash
+FUZZ_N=5000 cargo test never_panic
+```
+
 The UI tests run the real app headlessly. Two extras:
 
 ```bash

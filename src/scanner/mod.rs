@@ -181,4 +181,22 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(written, jpg);
     }
+
+    /// Damaged and cut-off files must be carved as partial or skipped, never crash.
+    #[test]
+    fn damaged_files_never_panic() {
+        let all = [samples::gif(), samples::mp4(), samples::jpeg(), samples::pdf(), samples::png(), samples::sqlite(), samples::zip()];
+        let mut rng = crate::fuzz::Rng::new(0xDEAD_BEEF_CAFE_F00D);
+        for round in 0..crate::fuzz::rounds(700) {
+            let sample = &all[round as usize % all.len()];
+            let mut image = vec![0u8; 512];
+            image.extend_from_slice(sample);
+            image.resize(image.len() + 512 + rng.below(2048), 0);
+            if rng.below(3) == 0 {
+                image.truncate(512 + rng.below(sample.len())); // cut off mid-file
+            }
+            rng.damage(&mut image[512..], sample.len());
+            let _ = scan(&mut image, &AtomicBool::new(false), |_| {});
+        }
+    }
 }
