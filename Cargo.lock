@@ -3,28 +3,6 @@
 version = 4
 
 [[package]]
-name = "Reclaimer"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "eframe",
- "egui",
- "egui_kittest",
- "fatfs",
- "idevice",
- "image",
- "libc",
- "mtp-rs",
- "open",
- "plist",
- "rfd",
- "tokio",
- "windows",
- "windows-sys 0.61.2",
- "winresource",
-]
-
-[[package]]
 name = "ab_glyph"
 version = "0.2.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3651,6 +3629,28 @@ checksum = "7b634fabf032fab15307ffd272149b622260f55974d9fad689292a5d33df02e5"
 dependencies = [
  "bytemuck",
  "font-types",
+]
+
+[[package]]
+name = "reclaimer"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "eframe",
+ "egui",
+ "egui_kittest",
+ "fatfs",
+ "idevice",
+ "image",
+ "libc",
+ "mtp-rs",
+ "open",
+ "plist",
+ "rfd",
+ "tokio",
+ "windows",
+ "windows-sys 0.61.2",
+ "winresource",
 ]
 
 [[package]]

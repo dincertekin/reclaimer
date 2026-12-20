@@ -1,7 +1,13 @@
 [package]
-name = "Reclaimer"
+name = "reclaimer"
 version = "0.1.0"
 edition = "2024"
+
+# The package name is lowercase (Rust convention); the program keeps its
+# capitalised name: Reclaimer, Reclaimer.exe, Reclaimer.app.
+[[bin]]
+name = "Reclaimer"
+path = "src/main.rs"
 
 [features]
 default = ["tls-ring"]
