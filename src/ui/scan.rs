@@ -10,6 +10,7 @@ use std::io::Read;
 use super::types::{extension_of, kind_name, safe_name, Category, Filter, FoundFile, Phase, ScanMsg, Source};
 use crate::fs::{self, DeletedFile};
 use crate::phone::iphone::{self, Backup};
+use crate::phone::messages;
 use crate::phone::{self, Phone, PhoneFile};
 use crate::scanner::{self, ScanEvent};
 use crate::source::{drives, BlockSource, FileSource};
@@ -245,6 +246,32 @@ fn scan_backup(
         }));
         done += file.size;
         let _ = tx.send(ScanMsg::Progress { done, total });
+        ctx.request_repaint();
+    }
+
+    let _ = tx.send(ScanMsg::Stage("Looking for deleted messages\u{2026}"));
+    ctx.request_repaint();
+    // A damaged Messages database shouldn't cost the photos already saved.
+    let messages = iphone::deleted_messages(backup).unwrap_or_default();
+    if !messages.is_empty() && !cancel.load(Ordering::Relaxed) {
+        let dir = folder.join("Messages");
+        std::fs::create_dir_all(&dir)?;
+        let path = unique_file(&dir, "Deleted Messages.txt");
+        let text = messages::document(&backup.device, &messages);
+        std::fs::write(&path, &text)?;
+        let _ = tx.send(ScanMsg::Found(FoundFile {
+            kind:      kind_name("txt"),
+            category:  Category::Documents,
+            offset:    None,
+            size:      text.len() as u64,
+            filename:  path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            complete:  true,
+            path,
+            folder:    Some("/Messages".into()),
+            modified:  None,
+            recently_deleted: false,
+            extension: "txt".into(),
+        }));
         ctx.request_repaint();
     }
     Ok(())

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use plist::{Dictionary, Value as Plist};
 
 use crate::fs::Modified;
+use crate::phone::messages::{self, Message};
 use crate::sqlite::{Database, Table};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,35 +95,56 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("AppDomainGroup-group.net.whatsapp.WhatsApp.shared", "Message/Media/", "/WhatsApp"),
 ];
 const PHOTOS_LIBRARY: &str = "Media/PhotoData/Photos.sqlite";
+const MESSAGES_DB: &str = "Library/SMS/sms.db";
+
+/// The backup's file list: Manifest.db's Files table.
+struct Manifest<'a> {
+    backup: &'a Backup,
+    table:  Table,
+    id:     usize,
+    domain: usize,
+    path:   usize,
+    flags:  usize,
+    meta:   usize,
+}
+
+impl<'a> Manifest<'a> {
+    fn open(backup: &'a Backup) -> io::Result<Self> {
+        if backup.encrypted {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("The backup of {} is encrypted. Reading encrypted backups isn\u{2019}t supported yet.", backup.device),
+            ));
+        }
+        let table = Database::open(std::fs::read(backup.path.join("Manifest.db"))?)?.table("Files")?;
+        let [id, domain, path, flags, meta] = ["fileID", "domain", "relativePath", "flags", "file"]
+            .map(|c| table.column(c).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("Manifest.db has no {c} column"))));
+        Ok(Self { backup, table, id: id?, domain: domain?, path: path?, flags: flags?, meta: meta? })
+    }
+
+    /// Where the backup stores a file, by its SHA-1 name.
+    fn stored(&self, file_id: &str) -> PathBuf {
+        self.backup.path.join(file_id.get(..2).unwrap_or("")).join(file_id)
+    }
+
+    /// The contents of the file at `path` in `domain`, if the backup has it.
+    fn read(&self, domain: &str, path: &str) -> Option<Vec<u8>> {
+        let row = self.table.rows.iter().find(|r| r[self.domain].as_text() == Some(domain) && r[self.path].as_text() == Some(path))?;
+        std::fs::read(self.stored(row[self.id].as_text()?)).ok()
+    }
+}
 
 /// The photos, videos and attachments in a backup.
 pub fn files(backup: &Backup) -> io::Result<Vec<BackupFile>> {
-    if backup.encrypted {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            format!("The backup of {} is encrypted. Reading encrypted backups isn\u{2019}t supported yet.", backup.device),
-        ));
-    }
-    let manifest = Database::open(std::fs::read(backup.path.join("Manifest.db"))?)?.table("Files")?;
-    let [id, domain, path, flags, meta] = ["fileID", "domain", "relativePath", "flags", "file"]
-        .map(|c| manifest.column(c).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("Manifest.db has no {c} column"))));
-    let (id, domain, path, flags, meta) = (id?, domain?, path?, flags?, meta?);
-    let stored = |file_id: &str| backup.path.join(file_id.get(..2).unwrap_or("")).join(file_id);
+    let manifest = Manifest::open(backup)?;
+    let (id, domain, path, flags, meta) = (manifest.id, manifest.domain, manifest.path, manifest.flags, manifest.meta);
 
     // Which Camera Roll files are in Recently Deleted.
-    let stored_copy = |wanted: &str| {
-        manifest
-            .rows
-            .iter()
-            .find(|r| r[domain].as_text() == Some("CameraRollDomain") && r[path].as_text() == Some(wanted))
-            .and_then(|r| r[id].as_text())
-            .and_then(|file_id| std::fs::read(stored(file_id)).ok())
-    };
-    let wal = stored_copy(&format!("{PHOTOS_LIBRARY}-wal"));
-    let trashed = stored_copy(PHOTOS_LIBRARY).map(|db| recently_deleted_in(db, wal.as_deref())).unwrap_or_default();
+    let wal = manifest.read("CameraRollDomain", &format!("{PHOTOS_LIBRARY}-wal"));
+    let trashed = manifest.read("CameraRollDomain", PHOTOS_LIBRARY).map(|db| recently_deleted_in(db, wal.as_deref())).unwrap_or_default();
 
     let mut files = Vec::new();
-    for row in &manifest.rows {
+    for row in &manifest.table.rows {
         let (Some(file_id), Some(row_domain), Some(row_path)) = (row[id].as_text(), row[domain].as_text(), row[path].as_text()) else { continue };
         if row[flags].as_int() != Some(1) {
             continue; // folders and links
@@ -140,7 +162,7 @@ pub fn files(backup: &Backup) -> io::Result<Vec<BackupFile>> {
             }
             _ => folder.to_string(),
         };
-        let file = stored(file_id);
+        let file = manifest.stored(file_id);
         let (size, modified) = row[meta].as_blob().map(file_metadata).unwrap_or_default();
         let size = size.or_else(|| std::fs::metadata(&file).ok().map(|m| m.len())).unwrap_or(0);
         files.push(BackupFile {
@@ -153,6 +175,15 @@ pub fn files(backup: &Backup) -> io::Result<Vec<BackupFile>> {
         });
     }
     Ok(files)
+}
+
+/// Deleted messages from the backup's Messages database, oldest first.
+/// A backup without one has none.
+pub fn deleted_messages(backup: &Backup) -> io::Result<Vec<Message>> {
+    let manifest = Manifest::open(backup)?;
+    let Some(db) = manifest.read("HomeDomain", MESSAGES_DB) else { return Ok(Vec::new()) };
+    let wal = manifest.read("HomeDomain", &format!("{MESSAGES_DB}-wal"));
+    messages::deleted_messages(db, wal.as_deref())
 }
 
 /// Size and modification time from a file's archived metadata (an
@@ -221,6 +252,29 @@ mod tests {
             ("/WhatsApp", "9f8e2d1c.jpg", 42_355, false),
         ]);
         assert!(files.iter().all(|f| f.stored.exists() && f.modified == Some(Modified::Utc(1_793_990_100))));
+    }
+
+    #[test]
+    fn deleted_messages_from_free_space_and_recently_deleted() {
+        let backup = read_backup(&fixtures().join("00008110-000A1B2C3D4E5F6A")).unwrap();
+        let found = deleted_messages(&backup).unwrap();
+        let summary: Vec<_> = found
+            .iter()
+            .map(|m| (m.text.as_str(), m.contact.as_deref().unwrap(), m.from_me, m.recently_deleted))
+            .collect();
+        assert_eq!(summary, [
+            ("The door code is 4512", "+447700900123", false, false),
+            ("Happy birthday! 🎂", "friend@example.com", false, false), // from attributedBody
+            ("Running late, sorry", "+447700900123", true, false),
+            ("Call me when you can", "friend@example.com", false, true),
+        ]);
+        assert_eq!(found[0].sent, Some(Modified::Utc(1_793_900_120)));
+
+        let text = messages::document("Test iPhone", &found);
+        assert!(text.contains("── +447700900123 ──"));
+        assert!(text.contains("Me\n    Running late, sorry"));
+        assert!(text.contains("friend@example.com (Recently Deleted)\n    Call me when you can"));
+        assert!(!text.contains("dinner"), "messages still in the conversation are not listed");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! hand over — including what's in its trash:
 //!
 //! - iPhone backups on this computer (Finder / iTunes)           `iphone`
+//!   and the deleted messages in them                            `messages`
 //! - an iPhone on a cable: the camera roll, Recently Deleted too  `iphone_usb`
 //! - an Android phone on a cable (File Transfer mode): photos,
 //!   videos, documents, and the gallery's trash                  `android`
@@ -10,6 +11,7 @@
 pub mod android;
 pub mod iphone;
 pub mod iphone_usb;
+pub mod messages;
 
 use std::io;
 use std::path::PathBuf;

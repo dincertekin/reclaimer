@@ -5,6 +5,7 @@
 #                    as in Recently Deleted
 #       Messages:    Menu.pdf (an attachment)
 #       WhatsApp:    one image
+#       sms.db:      messages, three deleted and one in Recently Deleted
 #       plus a settings file that is not a photo or attachment
 #   00008110-000F00DFEEDBEEF01/  an encrypted backup (listed, not readable)
 #   python3 testdata/make-iphone-backup.py
@@ -58,6 +59,44 @@ p.commit(); p.close()
 photos = open(photos_db, "rb").read()
 os.remove(photos_db)
 
+# Messages: a cut-down sms.db with the real column names. Three messages
+# deleted for good (one whose text is only in attributedBody, as on newer
+# iOS), one in Recently Deleted, and two still in the conversation.
+# secure_delete is off so the deleted rows stay in free space.
+sms_db = os.path.join(HERE, "sms.tmp")
+if os.path.exists(sms_db):
+    os.remove(sms_db)
+s = sqlite3.connect(sms_db)
+s.execute("PRAGMA secure_delete = OFF")
+s.execute("CREATE TABLE handle (ROWID INTEGER PRIMARY KEY AUTOINCREMENT UNIQUE, id TEXT NOT NULL, service TEXT)")
+s.execute("CREATE TABLE message (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, text TEXT, handle_id INTEGER DEFAULT 0, attributedBody BLOB, date INTEGER, is_from_me INTEGER DEFAULT 0)")
+s.execute("CREATE TABLE chat_recoverable_message_join (chat_id INTEGER, message_id INTEGER, delete_date INTEGER, PRIMARY KEY (chat_id, message_id))")
+s.execute("INSERT INTO handle VALUES (1, '+447700900123', 'iMessage'), (2, 'friend@example.com', 'iMessage')")
+def body(text):
+    data = text.encode()
+    return (b"\x04\x0bstreamtyped\x81\xe8\x03\x84\x01@\x84\x84\x84\x12NSAttributedString\x00"
+            b"\x84\x84\x08NSObject\x00\x85\x92\x84\x84\x84\x08NSString\x01\x94\x84\x01+"
+            + bytes([len(data)]) + data + b"\x86\x84\x02iI\x01" + bytes([len(text)]) + b"\x92")
+nanos = lambda unix: (unix - 978307200) * 1_000_000_000
+messages = [
+    (1, "Are we still on for dinner?", 1, None, 1793900000, 0),
+    (2, "Yes, 8pm at the usual place", 1, None, 1793900060, 1),
+    (3, "The door code is 4512", 1, None, 1793900120, 0),           # deleted
+    (4, None, 2, body("Happy birthday! 🎂"), 1793900180, 0),        # deleted, text in attributedBody
+    (5, "Running late, sorry", 1, None, 1793900240, 1),             # deleted
+    (6, "Call me when you can", 2, None, 1793900300, 0),            # Recently Deleted
+]
+for rowid, text, handle, attributed, when, me in messages:
+    s.execute("INSERT INTO message VALUES (?, ?, ?, ?, ?, ?, ?)", (rowid, f"GUID-{rowid}", text, handle, attributed, nanos(when), me))
+s.execute("INSERT INTO chat_recoverable_message_join VALUES (1, 6, ?)", (nanos(1793900400),))
+s.commit()
+for rowid in (3, 4, 5):
+    s.execute("DELETE FROM message WHERE ROWID = ?", (rowid,))
+    s.commit()
+s.close()
+sms = open(sms_db, "rb").read()
+os.remove(sms_db)
+
 entries = [
     ("CameraRollDomain", "Media/DCIM", 2, None),
     ("CameraRollDomain", "Media/DCIM/100APPLE", 2, None),
@@ -68,6 +107,7 @@ entries = [
     ("AppDomainGroup-group.net.whatsapp.WhatsApp.shared",
      "Message/Media/447700900123@s.whatsapp.net/9/f/9f8e2d1c.jpg", 1, photo2),
     ("HomeDomain", "Library/Preferences/com.apple.example.plist", 1, b"<plist/>"),
+    ("HomeDomain", "Library/SMS/sms.db", 1, sms),
 ]
 m = sqlite3.connect(os.path.join(d, "Manifest.db"))
 m.execute("CREATE TABLE Files (fileID TEXT PRIMARY KEY, domain TEXT, relativePath TEXT, flags INTEGER, file BLOB)")

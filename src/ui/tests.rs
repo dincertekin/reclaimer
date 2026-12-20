@@ -186,11 +186,14 @@ fn iphone_backup_recovers_camera_roll_and_attachments() {
     assert_eq!(found, [
         ("/Camera Roll/100APPLE".into(), "IMG_0001.JPG".into(), false, true),
         ("/Camera Roll/100APPLE".into(), "IMG_0002.JPG".into(), true, true),
+        ("/Messages".into(), "Deleted Messages.txt".into(), false, true),
         ("/Messages".into(), "Menu.pdf".into(), false, true),
         ("/WhatsApp".into(), "9f8e2d1c.jpg".into(), false, true),
     ]);
     let folder = app.scan_folder.clone().unwrap();
     assert!(folder.join("Camera Roll/100APPLE/IMG_0002.JPG").exists());
+    let messages = std::fs::read_to_string(folder.join("Messages/Deleted Messages.txt")).unwrap();
+    assert!(messages.contains("The door code is 4512"));
     assert!(folder.join("WhatsApp/9f8e2d1c.jpg").exists());
 
     harness.state_mut().filter = Filter::RecentlyDeleted;
