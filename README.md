@@ -73,7 +73,7 @@ recovered it. New files can land on the space your deleted ones occupy.
 | **Disk images** | `.img`, `.dd`, `.raw`, `.iso`, `.dmg` and other raw images — drag one onto the window. |
 | **iPhone, on a cable** | The whole camera roll, including photos in **Recently Deleted**. Unlock it and tap **Trust**. |
 | **Android phone, on a cable** | Photos, videos, audio and documents, including the gallery's **trash**. Choose **File Transfer** on the phone. |
-| **iPhone backups** | The Camera Roll (with Recently Deleted), Messages attachments and WhatsApp media from Finder or iTunes backups. |
+| **iPhone backups** | The Camera Roll (with Recently Deleted), Messages attachments and WhatsApp media from Finder or iTunes backups, and **deleted text messages and iMessages** still in the Messages database. |
 
 ## Features
 

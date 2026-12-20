@@ -81,6 +81,24 @@ Camera Roll (Recently Deleted included), Messages attachments and WhatsApp
 media. Its files are stored under hashed names; Reclaimer reads the backup's
 index (`Manifest.db`) to give each one its real name and folder.
 
+**Deleted messages in iPhone backups.** Messages keeps every text and
+iMessage in an SQLite database, `sms.db`, and the backup has a copy.
+Deleting a message doesn't erase its row straight away. SQLite marks the
+space free, and the row stays there until something new is written over it:
+
+| Where a deleted row survives | What's left of it |
+|------------------------------|-------------------|
+| A free block inside a page | Everything but its first 4 bytes, which held its length and number. Reclaimer finds the row from the record that follows, using the table's shape |
+| A page the table no longer uses | The whole row |
+| An older copy of a page, in the main file or the write-ahead log | The whole row, as it was before the change |
+
+Reclaimer leaves out every message still in the conversation and lists the
+rest, with their date and contact, in `Messages/Deleted Messages.txt`.
+Messages in **Recently Deleted** (iOS 16 and later) are included and marked.
+Apple's SQLite zeroes some deleted rows as it goes, and new messages reuse
+the space, so how many come back varies. Rows recently deleted, before the
+phone tidies its database, are the most likely to survive.
+
 ## What can't be recovered
 
 - **Photos removed from an iPhone's Recently Deleted.** Every file on an
