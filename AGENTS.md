@@ -83,9 +83,12 @@ settings or command-line use. Commit only when the user asks.
 
 ## Interface and wording
 
-- Black on white, one obvious action per screen, plain words instead of
-  jargon. A new button has to earn its place. The design system lives in
-  `src/ui/theme.rs`. Use it, don't add one-off colours or sizes.
+- A native desktop utility: a gray sidebar beside the content, the system
+  font, light or dark as the system is, and one blue accent kept for the
+  main action, the current filter and the selection. One obvious action per
+  screen, plain words instead of jargon. A new button has to earn its place.
+  The design system lives in `src/ui/theme.rs`. Use its palette for both
+  appearances, and don't add one-off colours or sizes.
 - In the UI, README and docs, never promise what's impossible. Deleted files
   on iPhone and modern Android internal storage are encrypted and gone, and
   TRIM erases deleted files on SSDs. Say what *can* be recovered instead.

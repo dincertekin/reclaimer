@@ -26,6 +26,7 @@ personal data.
    with no warnings.
 4. Open a pull request describing what changed and why.
 
-The interface follows a few rules: black on white, one obvious action per
-screen, plain words instead of jargon. If a change adds a button, it should
-earn its place.
+The interface follows a few rules: it looks like a native desktop utility,
+with one blue accent kept for the main action, the current filter and the
+selection; one obvious action per screen; plain words instead of jargon. If a
+change adds a button, it should earn its place.

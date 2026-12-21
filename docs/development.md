@@ -40,10 +40,11 @@ src/
 ├── media.rs             # file categories by extension
 └── ui/
     ├── mod.rs           # app state, frame loop, actions
-    ├── theme.rs         # the design system: colours, type, buttons, menus
+    ├── theme.rs         # the design system: light and dark colours, system fonts, buttons, menus
+    ├── sidebar.rs       # the sidebar rows both screens share
     ├── choose.rs        # screen 1: pick a drive, phone, backup or disk image
-    ├── results.rs       # screen 2: progress, grid, filters, sort, inspector
-    ├── icons.rs         # line icons drawn in code
+    ├── results.rs       # screen 2: progress, list or grid, filters, sort, inspector
+    ├── icons.rs         # Phosphor icons and the Reclaimer mark
     ├── thumbs.rs        # background thumbnails with a capped cache
     ├── scan.rs          # background scan thread
     ├── types.rs         # shared types and formatting
@@ -55,6 +56,7 @@ src/
 | Crate | Purpose |
 |-------|---------|
 | `eframe` + `egui` | GUI: immediate-mode, pure Rust, no web technology |
+| `egui-phosphor` | [Phosphor](https://phosphoricons.com) icons, as a font |
 | `rfd` | Native file and folder pickers |
 | `open` | Opens recovered files with the default app |
 | `image` | App icon and thumbnails (PNG, JPEG, GIF); HEIC, AVIF and RAW thumbnails come from the system (`sips` on macOS, WIC on Windows, `heif-convert` on Linux) |
@@ -63,7 +65,6 @@ src/
 | `mtp-rs` | Android over USB (MTP; Windows' own MTP stack on Windows) |
 | `tokio` | A small runtime for the two async phone libraries |
 | `windows`, `windows-sys` | Drive geometry and model, HEIC thumbnails (WIC) on Windows |
-| Inter (bundled) | Typeface, [SIL Open Font License](../assets/fonts/Inter-LICENSE.txt) |
 
 ## Tests and fixtures
 
@@ -96,6 +97,10 @@ The UI tests run the real app headlessly. Two extras:
 RECLAIMER_SHOTS=/some/dir cargo test scan_an_image                        # a PNG per step
 RECLAIMER_README_SHOTS=.github/assets cargo test readme_screenshots -- --ignored   # README screenshots
 ```
+
+Each README screenshot is saved in light and dark. To see the interface on
+Windows and Linux, with their own fonts, run the **Screenshots** workflow
+from the Actions tab; the pictures are attached to the run.
 
 ## Icon and banner
 

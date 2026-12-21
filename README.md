@@ -37,9 +37,15 @@ remembers them.
 
 ## Screenshots
 
-![Reclaimer after scanning an SD card: recovered photos with thumbnails, a video, a PDF and other files in a grid, and the selected photo's name, folder and date in the inspector](.github/assets/screenshot-results.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-results-dark.png">
+  <img alt="Reclaimer after scanning a disk image: recovered photos with thumbnails, a video, a PDF and other files in a list, and the selected photo's name, folder and date in the inspector" src=".github/assets/screenshot-results.png">
+</picture>
 
-![Choosing where files were lost: an SD card, an iPhone and an Android phone connected by cable, and a disk image](.github/assets/screenshot-choose.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-choose-dark.png">
+  <img alt="Choosing where files were lost: an SD card selected in the sidebar beside an iPhone, an Android phone and a disk image, with what can be recovered from it and the Scan button" src=".github/assets/screenshot-choose.png">
+</picture>
 
 <sub>Screenshots use a demo disk image and demo devices.</sub>
 
@@ -87,6 +93,7 @@ recovered it. New files can land on the space your deleted ones occupy.
 | **Safety**          | Read-only access, bad sectors skipped, never saves onto the drive being scanned, works offline with no tracking |
 | **Fast**            | Reads in large chunks, as fast as the drive allows, and lets you stop any time, keeping what it found |
 | **Everywhere**      | macOS, Windows and Linux, from one codebase; recovered files go to `~/Documents/Reclaimer` or a folder you choose |
+| **At home**         | The system's own font, and light or dark to match your system |
 
 Curious how it all works? Read [How Reclaimer recovers files](docs/how-it-works.md).
 
