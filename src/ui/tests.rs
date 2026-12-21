@@ -118,7 +118,7 @@ fn readme_screenshots() {
     results.state_mut().start_scan(ctx);
     step_until(&mut results, |app| app.phase == Phase::Done);
     let home = std::env::home_dir().unwrap();
-    results.state_mut().scan_folder = Some(home.join("Documents/Reclaimer/demo.img")); // as a user would see it
+    results.state_mut().scan_folder = Some(home.join("Documents").join("Reclaimer").join("demo.img")); // as a user would see it
     results.state_mut().selected = Some(0);
     step_until(&mut results, |app| app.thumbs.idle());
     save_both(&mut results, &dir, "screenshot-results");
