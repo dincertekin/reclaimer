@@ -9,162 +9,130 @@
 </p>
 
 <p align="center">
-  <b>Get back the photos, videos and files you deleted.</b><br>
-  From SD cards, USB flash drives, hard drives and disk images — and from your phone, over a cable.
-</p>
-
-<p align="center">
-  <a href="#get-reclaimer">Get Reclaimer</a> ·
-  <a href="#what-it-recovers">What it recovers</a> ·
-  <a href="#features">Features</a> ·
-  <a href="docs/how-it-works.md">How it works</a> ·
+  <a href="#download">Download</a> ·
+  <a href="#what-can-it-recover">What it recovers</a> ·
   <a href="#questions">Questions</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="#would-you-like-to-support-reclaimer">Support</a>
+  <a href="docs/how-it-works.md">How it works</a>
 </p>
 
 ---
 
-Reclaimer is a free, open-source **data recovery app** for macOS, Windows and
-Linux. Choose where your files were lost, press **Scan**, and watch them come
-back — with their real names, folders and dates whenever the drive still
-remembers them.
+**Reclaimer gets back the photos, videos and files you deleted.** It's free,
+open source, and works on Mac, Windows and Linux.
 
-- **Simple** — one screen to choose, one button to scan. No settings to learn.
-- **Thorough** — reads what the file system remembers, then searches every block for what it forgot.
-- **Safe** — drives are only ever read, never written. Everything stays on your computer.
-- **Native and small** — a 14 MB app written in Rust. No browser engine, no subscription.
+Choose a drive, card or phone, press **Scan**, and your files come back,
+with their real names and folders whenever the drive still remembers them.
 
-## Screenshots
+- **Simple.** One screen to choose, one button to scan.
+- **Safe.** It only reads your drive, never changes it. Nothing leaves your computer.
+- **Honest.** Every file is marked **Intact** or **Partial**, so you know what you're getting.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-results-dark.png">
-  <img alt="Reclaimer after scanning a disk image: recovered photos with thumbnails, a video, a PDF and other files in a list, and the selected photo's name, folder and date in the inspector" src=".github/assets/screenshot-results.png">
+  <img alt="Reclaimer after a scan: recovered photos with thumbnails, a video, a PDF and other files in a list, and the selected photo's details on the right" src=".github/assets/screenshot-results.png">
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-choose-dark.png">
-  <img alt="Choosing where files were lost: an SD card selected in the sidebar beside an iPhone, an Android phone and a disk image, with what can be recovered from it and the Scan button" src=".github/assets/screenshot-choose.png">
-</picture>
+> [!IMPORTANT]
+> **Just lost something?** Stop using that card, drive or phone until you've
+> recovered it. New files can be written over the deleted ones.
 
-<sub>Screenshots use a demo disk image and demo devices.</sub>
-
-## Get Reclaimer
+## Download
 
 | Your computer | Download |
-|---------------|----------|
-| **Mac** (Apple silicon or Intel) | [Reclaimer-macOS.zip](https://github.com/dincertekin/reclaimer/releases/latest/download/Reclaimer-macOS.zip) — unzip and drag to Applications |
+|---|---|
+| **Mac** | [Reclaimer-macOS.zip](https://github.com/dincertekin/reclaimer/releases/latest/download/Reclaimer-macOS.zip), then drag it to Applications |
 | **Windows** | [Reclaimer-Windows.exe](https://github.com/dincertekin/reclaimer/releases/latest/download/Reclaimer-Windows.exe) |
-| **Linux** (Intel or AMD) | [Reclaimer-Linux-x86_64.tar.gz](https://github.com/dincertekin/reclaimer/releases/latest/download/Reclaimer-Linux-x86_64.tar.gz) — unpack and run `./install.sh` |
+| **Linux** | [Reclaimer-Linux-x86_64.tar.gz](https://github.com/dincertekin/reclaimer/releases/latest/download/Reclaimer-Linux-x86_64.tar.gz), then run `./install.sh` |
 
-The apps aren't signed by Apple or Microsoft yet, so the first time:
-on a **Mac**, right-click Reclaimer and choose **Open** (or click **Open
-Anyway** in System Settings → Privacy & Security); on **Windows**, click
-**More info**, then **Run anyway**. All downloads are on the
-[releases page](https://github.com/dincertekin/reclaimer/releases/latest).
+The apps aren't signed yet, so the first time you open one:
 
-**Building it yourself:** install [Rust](https://rustup.rs), clone this
-repository, and run `cargo run`. [Developing Reclaimer](docs/development.md)
-has the details.
+- **Mac:** right-click Reclaimer and choose **Open**.
+- **Windows:** click **More info**, then **Run anyway**.
 
-**Lost something?** Stop using that card, drive or phone until you've
-recovered it. New files can land on the space your deleted ones occupy.
-
-## What it recovers
+## What can it recover?
 
 | From | What comes back |
-|------|-----------------|
-| **SD cards and USB flash drives** | Deleted and formatted-away photos, videos and documents. Real names and folders on FAT32 and exFAT cards. |
-| **Hard drives, SSDs and Windows disks** | Deleted files with names, folders and dates from NTFS and FAT; everything else by searching every block. |
-| **Disk images** | `.img`, `.dd`, `.raw`, `.iso`, `.dmg` and other raw images — drag one onto the window. |
-| **iPhone, on a cable** | The whole camera roll, including photos in **Recently Deleted**. Unlock it and tap **Trust**. |
-| **Android phone, on a cable** | Photos, videos, audio and documents, including the gallery's **trash**. Choose **File Transfer** on the phone. |
-| **iPhone backups** | The Camera Roll (with Recently Deleted), Messages attachments and WhatsApp media from Finder or iTunes backups, and **deleted text messages and iMessages** still in the Messages database. |
+|---|---|
+| **SD cards and USB sticks** | Deleted photos, videos and documents, even after a quick format |
+| **Hard drives** | Deleted files, often with their names and folders |
+| **iPhone** (on a cable) | Your photos, including **Recently Deleted** |
+| **Android** (on a cable) | Photos, videos and documents, including the gallery's **trash** |
+| **iPhone backups** | Photos, WhatsApp media, and **deleted text messages** |
+| **Disk images** | Any `.img`, `.dd`, `.iso` or `.dmg`: drop it onto the window |
 
-## Features
-
-|                     |                                                                                              |
-| ------------------- | -------------------------------------------------------------------------------------------- |
-| **Finding files**   | File system recovery for FAT12, FAT16, FAT32, exFAT and NTFS (MBR and GPT partitions), plus carving for JPEG, PNG, GIF, HEIC, AVIF, MP4, MOV, 3GP, PDF, ZIP, DOCX, XLSX, PPTX and SQLite |
-| **Real names**      | Original file names, folders and dates whenever the drive remembers them; fragmented files put back together |
-| **Phones**          | iPhone and Android over USB, Recently Deleted and gallery trash included; iPhone backups from Finder and iTunes |
-| **Results**         | Photo thumbnails (HEIC too), filters for photos, videos and documents, search, sort by date, name, kind or size, and a preview with where each file was |
-| **Honest results**  | Each file is marked **Intact** or **Partial**; files you still have aren't shown as "recovered" |
-| **Safety**          | Read-only access, bad sectors skipped, never saves onto the drive being scanned, works offline with no tracking |
-| **Fast**            | Reads in large chunks, as fast as the drive allows, and lets you stop any time, keeping what it found |
-| **Everywhere**      | macOS, Windows and Linux, from one codebase; recovered files go to `~/Documents/Reclaimer` or a folder you choose |
-| **At home**         | The system's own font, and light or dark to match your system |
-
-Curious how it all works? Read [How Reclaimer recovers files](docs/how-it-works.md).
+Some things can't come back, with any app: photos removed from an iPhone's
+Recently Deleted album, and files deleted from most SSDs. The questions below
+explain why.
 
 ## Questions
 
-**Can it recover photos I deleted from my iPhone's Recently Deleted album?**
-No — and no other tool can either. iOS gives every file its own encryption
-key and destroys it when a file is deleted for good. What Reclaimer *can* do:
-recover everything still in Recently Deleted (up to 30 days), and read older
-iPhone backups, which may still hold the photo.
+<details>
+<summary><b>Can it recover photos I deleted from my iPhone's Recently Deleted album?</b></summary>
+<br>
+No, and no other app can either. An iPhone encrypts every file and destroys
+the key when a file is deleted for good. Reclaimer can get back everything
+still in Recently Deleted (up to 30 days), and read older iPhone backups,
+which may still have the photo.
+</details>
 
-**Can it recover files from a formatted SD card or USB stick?**
-Often, yes. A quick format only clears the file system's records; the photos
-themselves usually stay until they're overwritten. Reclaimer finds them by
-searching every block.
+<details>
+<summary><b>Can it recover files from a formatted SD card or USB stick?</b></summary>
+<br>
+Often, yes. A quick format only clears the list of files; the photos
+themselves usually stay until something is written over them.
+</details>
 
-**Will scanning damage my drive or overwrite my files?**
-No. Reclaimer only reads drives, and it refuses to save recovered files onto
-the drive you're scanning.
+<details>
+<summary><b>Why can't it find files I deleted from my computer's SSD?</b></summary>
+<br>
+SSDs erase deleted files in the background (this is called TRIM), often
+within minutes. SD cards, USB sticks and hard drives usually don't, so
+recovery works much better there.
+</details>
 
-**Why can't it find files I deleted from my computer's SSD?**
-SSDs erase freed space in the background (it's called TRIM), often within
-minutes. SD cards, USB sticks and hard drives usually don't, so recovery
-there works much better.
+<details>
+<summary><b>Will scanning damage my drive, or upload my files?</b></summary>
+<br>
+No. Reclaimer only reads drives, and won't save recovered files onto the
+drive you're scanning. It works offline, with no account and no tracking.
+</details>
 
-**Does it upload my files anywhere?**
-No. Reclaimer works entirely offline, has no accounts and collects nothing.
+<details>
+<summary><b>My phone or drive doesn't show up. What now?</b></summary>
+<br>
+Use a data cable (some only charge), unlock the phone, then tap
+<b>Trust</b> on an iPhone or choose <b>File Transfer</b> on Android. If it
+still doesn't appear, run <code>Reclaimer --diagnose</code> and
+<a href="https://github.com/dincertekin/reclaimer/issues">open an issue</a>
+with what it prints.
+</details>
 
-**How is it different from Recuva, PhotoRec or Disk Drill?**
-Reclaimer is free and open source, runs natively on macOS, Windows and
-Linux, combines file system recovery (real names) with carving (files the
-file system forgot) in one app, and also reads phones over a cable.
+<details>
+<summary><b>How is it different from Recuva, PhotoRec or Disk Drill?</b></summary>
+<br>
+It's free and open source, runs on Mac, Windows and Linux, finds files both
+by name and by searching every block, and also reads phones.
+</details>
 
-**My phone or drive doesn't show up. What now?**
-For phones: use a data cable (some only charge), unlock the phone, and tap
-**Trust** (iPhone) or choose **File Transfer** (Android). If it still doesn't
-appear, run `Reclaimer --diagnose` and [open an issue](https://github.com/dincertekin/reclaimer/issues)
-with its output. Platform-specific notes are in
-[How it works](docs/how-it-works.md#permissions-on-each-platform).
+## Support Reclaimer
 
-## Roadmap
+Reclaimer is free and stays free. If it got your files back, you can
+[buy me a coffee](https://buymeacoffee.com/dincertekin), give it a ⭐ on
+GitHub, or tell a friend who just lost their photos. Thank you!
 
-- Signed and notarized apps, so they open without a warning
-- Encrypted iPhone backups
-- Very fragmented NTFS files (records that spill into extension records)
-- Asking for administrator rights automatically on Windows and Linux
+## For developers
 
-## Contributing
+Install [Rust](https://rustup.rs), clone this repository and run `cargo run`.
+[Developing Reclaimer](docs/development.md) covers the project structure and
+tests, and [How it works](docs/how-it-works.md) explains the recovery: file
+systems, carving and phones. Contributions are welcome: start with
+[CONTRIBUTING.md](CONTRIBUTING.md). Please report security issues
+[privately](SECURITY.md).
 
-Bug reports, ideas and code are all welcome. Start with
-[CONTRIBUTING.md](CONTRIBUTING.md); [Developing Reclaimer](docs/development.md)
-covers building, the project structure and the tests. Found a security
-issue? Please report it [privately](SECURITY.md).
-
-Built with [Rust](https://www.rust-lang.org) and [egui](https://github.com/emilk/egui).
-
-## Would you like to support Reclaimer?
-
-Reclaimer is free, and it stays free. If it got your files back, you can:
-
-- **[Buy me a coffee](https://buymeacoffee.com/dincertekin)**, or click
-  **Sponsor** at the top of the
-  [GitHub page](https://github.com/dincertekin/reclaimer): it keeps the work
-  going.
-- **Give it a star** on GitHub, so more people find it when they need it.
-- **Tell a friend** who just lost their photos.
-
-Thank you!
+**Coming next:** signed apps, encrypted iPhone backups, and asking for
+administrator rights automatically on Windows and Linux.
 
 ## License
 
-[MIT](LICENSE) © Dinçer Tekin
-
-Reclaimer is for recovering your own files and for legitimate forensic work.
+[MIT](LICENSE) © Dinçer Tekin. Reclaimer is for recovering your own files and
+for legitimate forensic work.

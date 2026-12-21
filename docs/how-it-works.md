@@ -114,6 +114,9 @@ phone tidies its database, are the most likely to survive.
 - **Overwritten files.** Once new data lands on a deleted file's space, that
   part is gone. Stop using a card or drive as soon as you notice a loss.
 
+Not yet, but planned: NTFS files so fragmented that their map of pieces
+spills into extension records. Reclaimer doesn't list these by name yet.
+
 ## Permissions on each platform
 
 | Platform | Drives | Phones |
