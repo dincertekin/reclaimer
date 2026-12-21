@@ -1,0 +1,41 @@
+name: Screenshots
+
+# Renders the README screenshots on each operating system, in light and
+# dark, with that system's own font, to check the interface looks right
+# everywhere. Run it by hand from the Actions tab; the pictures are attached
+# to the run.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Software graphics and desktop fonts (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers fonts-ubuntu
+      - name: Take the screenshots
+        env:
+          RECLAIMER_README_SHOTS: ${{ github.workspace }}/shots
+          RECLAIMER_SHOTS: ${{ github.workspace }}/shots
+        run: |
+          mkdir shots
+          cargo test readme_screenshots -- --ignored
+          cargo test welcome
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-${{ runner.os }}
+          path: shots/*.png
