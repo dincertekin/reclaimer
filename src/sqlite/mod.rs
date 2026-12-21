@@ -4,7 +4,7 @@
 //! (Manifest.db), the Photos library (Photos.sqlite), Messages, WhatsApp.
 //! A database file is a sequence of fixed-size pages; each table is a B-tree
 //! of pages whose leaves hold rows, and a row too big for its page continues
-//! on a chain of overflow pages. Format: https://www.sqlite.org/fileformat.html
+//! on a chain of overflow pages. Format: <https://www.sqlite.org/fileformat.html>
 
 use std::collections::{HashMap, HashSet};
 use std::io;

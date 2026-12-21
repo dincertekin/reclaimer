@@ -48,6 +48,7 @@ These rules matter more than anything else:
 ```bash
 cargo test
 cargo clippy --all-targets          # must be clean, no warnings
+cargo doc --no-deps                 # no warnings either
 ```
 
 If you change Windows-only or Linux-only code, also run the cross-check from
