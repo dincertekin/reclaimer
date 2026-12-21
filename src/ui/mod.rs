@@ -8,12 +8,13 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Color32};
+use eframe::egui;
 
 mod choose;
 mod icons;
 mod results;
 mod scan;
+mod sidebar;
 mod theme;
 mod thumbs;
 mod types;
@@ -36,6 +37,7 @@ use types::*;
 
 const OUTPUT_DIR_KEY: &str = "output_dir";
 const SORT_KEY: &str = "sort";
+const VIEW_KEY: &str = "view";
 /// Drives are re-listed this often while choosing, so a card plugged in
 /// shows up by itself.
 const DRIVE_REFRESH: Duration = Duration::from_secs(3);
@@ -80,6 +82,7 @@ pub struct ReclaimerApp {
     filter:        Filter,
     search:        String,
     sort:          Sort,
+    view_mode:     ViewMode,
     /// The last filtered-and-sorted list, reused until something changes.
     view:          std::cell::RefCell<Option<(ViewKey, Vec<usize>)>>,
     selected:      Option<usize>,
@@ -123,6 +126,10 @@ impl ReclaimerApp {
                 .and_then(|s| eframe::get_value::<String>(s, SORT_KEY))
                 .and_then(|s| Sort::from_setting(&s))
                 .unwrap_or_default(),
+            view_mode:     cc.storage
+                .and_then(|s| eframe::get_value::<String>(s, VIEW_KEY))
+                .and_then(|s| ViewMode::from_setting(&s))
+                .unwrap_or(ViewMode::List),
             view:          Default::default(),
             selected:      None,
             thumbs:        Thumbnails::new(&cc.egui_ctx),
@@ -343,6 +350,7 @@ impl eframe::App for ReclaimerApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, OUTPUT_DIR_KEY, &self.output_dir);
         eframe::set_value(storage, SORT_KEY, &self.sort.to_setting());
+        eframe::set_value(storage, VIEW_KEY, &self.view_mode.to_setting());
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -365,15 +373,16 @@ impl eframe::App for ReclaimerApp {
         // log "Window move completed without beginning".
 
         if self.phase == Phase::Choose && ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            let c = theme::colors(&ctx);
             let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop")));
-            painter.rect_filled(window, 0.0, Color32::from_white_alpha(235));
+            painter.rect_filled(window, 0.0, c.bg.gamma_multiply(0.92));
             painter.rect_stroke(
                 window.shrink(16.0),
                 egui::CornerRadius::same(theme::RADIUS + 4),
-                egui::Stroke::new(2.0_f32, theme::BLACK),
+                egui::Stroke::new(2.0_f32, c.accent),
                 egui::StrokeKind::Inside,
             );
-            painter.text(window.center(), egui::Align2::CENTER_CENTER, "Drop to scan this disk image", theme::semibold(20.0), theme::BLACK);
+            painter.text(window.center(), egui::Align2::CENTER_CENTER, "Drop to scan this disk image", theme::semibold(20.0), c.text);
         }
     }
 }

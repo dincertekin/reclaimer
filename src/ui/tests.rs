@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use eframe::egui::vec2;
+use eframe::egui::{self, vec2};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 
@@ -59,7 +59,17 @@ fn scan_an_image_and_browse_the_results() {
 }
 
 
-/// Regenerates the README screenshot at Retina scale:
+#[test]
+fn welcome_until_a_source_is_chosen() {
+    let mut harness = Harness::builder().with_size(vec2(1080.0, 720.0)).build_eframe(|cc| ReclaimerApp::new(cc, None));
+    step_until(&mut harness, |app| app.drives_listed.is_some());
+    harness.state_mut().source = None;
+    harness.run_steps(3);
+    shot(&mut harness, "0-welcome");
+    assert!(harness.query_by_label("Recover your files.").is_some());
+    assert!(harness.query_by_label("Scan").is_none(), "nothing to scan yet");
+}
+
 /// Regenerates the README screenshots at Retina scale (1080×720 points):
 /// `RECLAIMER_README_SHOTS=.github/assets cargo test readme_screenshots -- --ignored`
 #[test]
@@ -91,8 +101,7 @@ fn readme_screenshots() {
     ];
     app.source = Some(Source::Drive(card));
     app.drives_listed = Some(std::time::Instant::now()); // keep the demo devices on screen
-    choose.run_steps(3);
-    choose.render().unwrap().save(dir.join("screenshot-choose.png")).unwrap();
+    save_both(&mut choose, &dir, "screenshot-choose");
 
     // 2. Results: the exFAT fixture (two deleted photos, found by name) plus
     // a few files only carving can find.
@@ -112,9 +121,19 @@ fn readme_screenshots() {
     results.state_mut().scan_folder = Some(home.join("Documents/Reclaimer/demo.img")); // as a user would see it
     results.state_mut().selected = Some(0);
     step_until(&mut results, |app| app.thumbs.idle());
-    results.render().unwrap().save(dir.join("screenshot-results.png")).unwrap();
+    save_both(&mut results, &dir, "screenshot-results");
 
     std::fs::remove_dir_all(temp).unwrap();
+}
+
+/// Saves `name.png` in light and `name-dark.png` in dark, as the app looks
+/// with each system appearance.
+fn save_both(harness: &mut Harness<'_, ReclaimerApp>, dir: &std::path::Path, name: &str) {
+    for (theme, suffix) in [(egui::Theme::Light, ""), (egui::Theme::Dark, "-dark")] {
+        harness.ctx.set_theme(theme);
+        harness.run_steps(3);
+        harness.render().unwrap().save(dir.join(format!("{name}{suffix}.png"))).unwrap();
+    }
 }
 
 /// Runs a full scan of a fixture through the app; returns the files found

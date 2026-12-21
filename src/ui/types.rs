@@ -44,6 +44,30 @@ impl Filter {
     }
 }
 
+/// How the results are shown: a list with columns, or a grid of thumbnails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewMode {
+    List,
+    Grid,
+}
+
+impl ViewMode {
+    pub fn to_setting(self) -> &'static str {
+        match self {
+            ViewMode::List => "list",
+            ViewMode::Grid => "grid",
+        }
+    }
+
+    pub fn from_setting(s: &str) -> Option<Self> {
+        match s {
+            "list" => Some(ViewMode::List),
+            "grid" => Some(ViewMode::Grid),
+            _ => None,
+        }
+    }
+}
+
 /// What the results are ordered by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SortKey {

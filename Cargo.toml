@@ -35,6 +35,7 @@ idevice = { version = "0.1.68", default-features = false, features = ["usbmuxd",
 mtp-rs  = "0.38"
 tokio   = { version = "1", features = ["rt", "time"] }
 chrono  = { version = "0.4", default-features = false }
+egui-phosphor = "0.12.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
