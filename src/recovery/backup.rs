@@ -1,0 +1,78 @@
+//! Recovering from an iPhone backup: its photos and attachments, then the
+//! deleted messages still in its Messages database.
+
+use std::io;
+use std::path::Path;
+
+use super::{FoundFile, Reporter, ScanUpdate, output};
+use crate::media::{Category, extension_of, kind_name};
+use crate::phone::iphone::{self, Backup};
+use crate::phone::messages;
+
+pub(super) fn recover(backup: &Backup, output_dir: &Path, reporter: &Reporter) -> io::Result<()> {
+    reporter.send(ScanUpdate::Stage("Reading the backup\u{2026}"));
+    let files = iphone::files(backup)?;
+
+    let folder = output::create_scan_folder(output_dir, &backup.device)?;
+    reporter.send(ScanUpdate::Started {
+        folder: folder.clone(),
+    });
+    let total = files.iter().map(|file| file.size).sum::<u64>().max(1);
+    let mut done = 0;
+
+    for file in &files {
+        if reporter.is_cancelled() {
+            return Ok(());
+        }
+        let path = output::destination(&folder, &file.folder, &file.name)?;
+        // An interrupted backup can lack some files: skip those, keep going.
+        if std::fs::copy(&file.stored, &path).is_err() {
+            continue;
+        }
+        let extension = extension_of(&file.name);
+        reporter.send(ScanUpdate::Found(FoundFile {
+            kind: kind_name(&extension),
+            category: Category::from_ext(&extension),
+            offset: None,
+            size: file.size,
+            filename: output::file_name(&path),
+            complete: output::content_matches_name(&path, &extension)?,
+            path,
+            extension,
+            folder: Some(file.folder.clone()),
+            modified: file.modified.map(|modified| modified.local()),
+            recently_deleted: file.recently_deleted,
+        }));
+        done += file.size;
+        reporter.send(ScanUpdate::Progress { done, total });
+    }
+
+    reporter.send(ScanUpdate::Stage("Looking for deleted messages\u{2026}"));
+    recover_messages(backup, &folder, reporter)
+}
+
+/// Writes the deleted messages, if there are any, to one text file.
+fn recover_messages(backup: &Backup, scan_folder: &Path, reporter: &Reporter) -> io::Result<()> {
+    // A damaged Messages database shouldn't cost the photos already saved.
+    let messages = iphone::deleted_messages(backup).unwrap_or_default();
+    if messages.is_empty() || reporter.is_cancelled() {
+        return Ok(());
+    }
+    let path = output::destination(scan_folder, "/Messages", "Deleted Messages.txt")?;
+    let text = messages::document(&backup.device, &messages);
+    std::fs::write(&path, &text)?;
+    reporter.send(ScanUpdate::Found(FoundFile {
+        kind: kind_name("txt"),
+        category: Category::Documents,
+        extension: "txt".into(),
+        offset: None,
+        size: text.len() as u64,
+        filename: output::file_name(&path),
+        path,
+        complete: true,
+        folder: Some("/Messages".into()),
+        modified: None,
+        recently_deleted: false,
+    }));
+    Ok(())
+}

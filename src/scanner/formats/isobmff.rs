@@ -3,31 +3,53 @@
 //! the next thing is not a box. The brand in the first box (`ftyp`) says
 //! which flavour it is.
 
+use super::{Carved, Kind, Window, be32};
 use std::io;
-use super::{be32, Carved, Kind, Window};
 
-const MP4:  Kind = Kind { name: "MP4",  ext: "mp4" };
-const MOV:  Kind = Kind { name: "MOV",  ext: "mov" };
-const HEIC: Kind = Kind { name: "HEIC", ext: "heic" };
-const AVIF: Kind = Kind { name: "AVIF", ext: "avif" };
-const M4A:  Kind = Kind { name: "M4A",  ext: "m4a" };
-const GP3:  Kind = Kind { name: "3GP",  ext: "3gp" };
+const MP4: Kind = Kind {
+    name: "MP4",
+    ext: "mp4",
+};
+const MOV: Kind = Kind {
+    name: "MOV",
+    ext: "mov",
+};
+const HEIC: Kind = Kind {
+    name: "HEIC",
+    ext: "heic",
+};
+const AVIF: Kind = Kind {
+    name: "AVIF",
+    ext: "avif",
+};
+const M4A: Kind = Kind {
+    name: "M4A",
+    ext: "m4a",
+};
+const GP3: Kind = Kind {
+    name: "3GP",
+    ext: "3gp",
+};
 
 /// Box types that may appear at the top level of a file.
 const TOP_LEVEL: &[&[u8; 4]] = &[
-    b"moov", b"mdat", b"free", b"skip", b"wide", b"meta", b"uuid", b"moof",
-    b"mfra", b"styp", b"sidx", b"ssix", b"prft", b"pdin", b"emsg", b"pnot",
+    b"moov", b"mdat", b"free", b"skip", b"wide", b"meta", b"uuid", b"moof", b"mfra", b"styp",
+    b"sidx", b"ssix", b"prft", b"pdin", b"emsg", b"pnot",
 ];
 
 pub fn matches(h: &[u8]) -> bool {
     h.len() >= 12
         && &h[4..8] == b"ftyp"
         && (8..=1024).contains(&be32(&h[..4]))
-        && h[8..12].iter().all(|c| c.is_ascii_alphanumeric() || *c == b' ')
+        && h[8..12]
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || *c == b' ')
 }
 
 pub fn carve(w: &mut Window, start: u64, limit: u64) -> io::Result<Option<Carved>> {
-    let Some(head) = w.array::<12>(start)? else { return Ok(None) };
+    let Some(head) = w.array::<12>(start)? else {
+        return Ok(None);
+    };
     let kind = kind_for_brand(&head[8..12]);
     let mut pos = start;
     let (mut has_index, mut has_media) = (false, false);
@@ -68,7 +90,11 @@ pub fn carve(w: &mut Window, start: u64, limit: u64) -> io::Result<Option<Carved
     }
     let len = pos.min(limit) - start;
     let complete = has_index && has_media && pos <= limit;
-    Ok(Some(Carved { len, complete, kind }))
+    Ok(Some(Carved {
+        len,
+        complete,
+        kind,
+    }))
 }
 
 fn kind_for_brand(brand: &[u8]) -> Kind {
@@ -84,12 +110,22 @@ fn kind_for_brand(brand: &[u8]) -> Kind {
 
 #[cfg(test)]
 fn bx(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
-    [&((payload.len() + 8) as u32).to_be_bytes()[..], kind, payload].concat()
+    [
+        &((payload.len() + 8) as u32).to_be_bytes()[..],
+        kind,
+        payload,
+    ]
+    .concat()
 }
 
 #[cfg(test)]
 pub fn sample_mp4() -> Vec<u8> {
-    [bx(b"ftyp", b"isom\0\0\0\0isom"), bx(b"moov", &[0; 8]), bx(b"mdat", &[7; 32])].concat()
+    [
+        bx(b"ftyp", b"isom\0\0\0\0isom"),
+        bx(b"moov", &[0; 8]),
+        bx(b"mdat", &[7; 32]),
+    ]
+    .concat()
 }
 
 #[cfg(test)]
@@ -102,7 +138,10 @@ mod tests {
         let mp4 = sample_mp4();
         let data = [mp4.clone(), vec![0; 64]].concat();
         assert!(matches(&data));
-        assert_eq!(carve_vec(data, carve), Some(Carved::complete(mp4.len() as u64, MP4)));
+        assert_eq!(
+            carve_vec(data, carve),
+            Some(Carved::complete(mp4.len() as u64, MP4))
+        );
     }
 
     #[test]
@@ -118,7 +157,12 @@ mod tests {
         mdat.extend(b"mdat");
         mdat.extend(20u64.to_be_bytes());
         mdat.extend([9; 4]);
-        let heic = [bx(b"ftyp", b"heic\0\0\0\0mif1heic"), bx(b"meta", &[0; 12]), mdat].concat();
+        let heic = [
+            bx(b"ftyp", b"heic\0\0\0\0mif1heic"),
+            bx(b"meta", &[0; 12]),
+            mdat,
+        ]
+        .concat();
         let carved = carve_vec([heic.clone(), vec![0; 32]].concat(), carve).unwrap();
         assert_eq!(carved, Carved::complete(heic.len() as u64, HEIC));
     }

@@ -9,7 +9,9 @@
 use std::collections::HashSet;
 use std::io;
 
-use super::{is_noise, join, le16, le32, le64, utf16, Allocation, DeletedFile, Modified, Timestamp, Volume};
+use super::{
+    Allocation, DeletedFile, Modified, Timestamp, Volume, is_noise, join, le16, le32, le64, utf16,
+};
 use crate::source::{Piece, Window};
 
 const IN_USE: u8 = 0x80;
@@ -27,22 +29,29 @@ pub fn detect(boot: &[u8; 512]) -> bool {
 }
 
 struct Reader<'w, 'a> {
-    w:        &'w mut Window<'a>,
-    cluster:  u64,
-    heap:     u64,      // byte offset of cluster 2
+    w: &'w mut Window<'a>,
+    cluster: u64,
+    heap: u64, // byte offset of cluster 2
     clusters: u32,
-    fat:      Vec<u8>,
-    bitmap:   Vec<u8>,  // one bit per cluster, set = in use
-    files:    Vec<DeletedFile>,
-    seen:     HashSet<u32>,
+    fat: Vec<u8>,
+    bitmap: Vec<u8>, // one bit per cluster, set = in use
+    files: Vec<DeletedFile>,
+    seen: HashSet<u32>,
 }
 
 pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
-    let b = w.array::<512>(volume)?.ok_or(io::ErrorKind::UnexpectedEof)?;
+    let b = w
+        .array::<512>(volume)?
+        .ok_or(io::ErrorKind::UnexpectedEof)?;
     let sector = 1u64 << b[108].min(12);
     let cluster = sector << b[109].min(25 - b[108].min(12));
     let clusters = le32(&b, 92);
-    let fat = w.bytes(volume + le32(&b, 80) as u64 * sector, clusters as usize * 4 + 8)?.to_vec();
+    let fat = w
+        .bytes(
+            volume + le32(&b, 80) as u64 * sector,
+            clusters as usize * 4 + 8,
+        )?
+        .to_vec();
     let mut reader = Reader {
         w,
         cluster,
@@ -60,13 +69,22 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
     reader.load_bitmap(&root)?;
     reader.directory(&root, "/", false, 0)?;
 
-    let mut allocation = Allocation::new(volume..volume + len, reader.heap, cluster, clusters as usize);
+    let mut allocation = Allocation::new(
+        volume..volume + len,
+        reader.heap,
+        cluster,
+        clusters as usize,
+    );
     for i in 0..clusters as usize {
         if reader.in_use(i as u32 + 2) {
             allocation.mark(i);
         }
     }
-    Ok(Volume { filesystem: "exFAT", files: reader.files, allocation: Some(allocation) })
+    Ok(Volume {
+        filesystem: "exFAT",
+        files: reader.files,
+        allocation: Some(allocation),
+    })
 }
 
 impl Reader<'_, '_> {
@@ -85,7 +103,9 @@ impl Reader<'_, '_> {
 
     fn in_use(&self, c: u32) -> bool {
         let i = (c - 2) as usize;
-        self.bitmap.get(i / 8).is_some_and(|byte| byte & (1 << (i % 8)) != 0)
+        self.bitmap
+            .get(i / 8)
+            .is_some_and(|byte| byte & (1 << (i % 8)) != 0)
     }
 
     /// Clusters of a chain, following the FAT.
@@ -123,7 +143,13 @@ impl Reader<'_, '_> {
         Ok(())
     }
 
-    fn directory(&mut self, bytes: &[u8], folder: &str, deleted_parent: bool, depth: usize) -> io::Result<()> {
+    fn directory(
+        &mut self,
+        bytes: &[u8],
+        folder: &str,
+        deleted_parent: bool,
+        depth: usize,
+    ) -> io::Result<()> {
         let entries: &[[u8; 32]] = bytes.as_chunks::<32>().0;
         let mut i = 0;
         while i < entries.len() {
@@ -139,9 +165,15 @@ impl Reader<'_, '_> {
             let set = &entries[i + 1..=i + secondary];
             i += 1 + secondary;
 
-            let Some(stream) = set.first().filter(|s| s[0] & !IN_USE == STREAM) else { continue };
+            let Some(stream) = set.first().filter(|s| s[0] & !IN_USE == STREAM) else {
+                continue;
+            };
             let name_len = stream[3] as usize;
-            let name_bytes: Vec<u8> = set[1..].iter().filter(|s| s[0] & !IN_USE == NAME).flat_map(|s| s[2..32].to_vec()).collect();
+            let name_bytes: Vec<u8> = set[1..]
+                .iter()
+                .filter(|s| s[0] & !IN_USE == NAME)
+                .flat_map(|s| s[2..32].to_vec())
+                .collect();
             let name: String = utf16(&name_bytes).chars().take(name_len).collect();
             if name.is_empty() {
                 continue;
@@ -170,12 +202,24 @@ impl Reader<'_, '_> {
         Ok(())
     }
 
-    fn deleted_file(&mut self, name: String, folder: &str, first: u32, len: u64, contiguous: bool, modified: Option<Modified>) {
+    fn deleted_file(
+        &mut self,
+        name: String,
+        folder: &str,
+        first: u32,
+        len: u64,
+        contiguous: bool,
+        modified: Option<Modified>,
+    ) {
         // Fragmented files keep their FAT chain after deletion (only the
         // bitmap is cleared). Contiguous ones never had one.
         let count = len.div_ceil(self.cluster) as u32;
-        let clusters = if contiguous { None } else { self.clusters_of(first, len) }
-            .unwrap_or_else(|| (first..first.saturating_add(count)).collect());
+        let clusters = if contiguous {
+            None
+        } else {
+            self.clusters_of(first, len)
+        }
+        .unwrap_or_else(|| (first..first.saturating_add(count)).collect());
         let fits = clusters.iter().all(|&c| self.valid(c));
         let intact = fits && clusters.iter().all(|&c| !self.in_use(c));
 
@@ -191,7 +235,14 @@ impl Reader<'_, '_> {
             }
             remaining -= take;
         }
-        self.files.push(DeletedFile { name, folder: folder.to_string(), size: len, pieces, modified, intact });
+        self.files.push(DeletedFile {
+            name,
+            folder: folder.to_string(),
+            size: len,
+            pieces,
+            modified,
+            intact,
+        });
     }
 }
 

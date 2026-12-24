@@ -2,23 +2,28 @@
 //! arbitrary offsets; the window turns that into a few large, block-aligned
 //! reads — millions of 512-byte syscalls become a handful of 4 MB ones.
 
-use std::io;
 use super::BlockSource;
+use std::io;
 
 const WINDOW_SIZE: usize = 4 << 20;
 const SEARCH_CHUNK: usize = 1 << 20;
 
 pub struct Window<'a> {
-    src:   &'a mut dyn BlockSource,
-    size:  u64,
-    start: u64,     // source offset of buf[0]
-    buf:   Vec<u8>,
+    src: &'a mut dyn BlockSource,
+    size: u64,
+    start: u64, // source offset of buf[0]
+    buf: Vec<u8>,
 }
 
 impl<'a> Window<'a> {
     pub fn new(src: &'a mut dyn BlockSource) -> Self {
         let size = src.size();
-        Self { src, size, start: 0, buf: Vec::new() }
+        Self {
+            src,
+            size,
+            start: 0,
+            buf: Vec::new(),
+        }
     }
 
     /// Total size of the source in bytes.
@@ -36,7 +41,7 @@ impl<'a> Window<'a> {
             self.fill(offset, (end - offset) as usize)?;
         }
         let from = (offset - self.start) as usize;
-        let to   = ((end - self.start) as usize).min(self.buf.len());
+        let to = ((end - self.start) as usize).min(self.buf.len());
         Ok(&self.buf[from.min(to)..to])
     }
 
@@ -47,15 +52,20 @@ impl<'a> Window<'a> {
 
     /// Earliest occurrence of any needle starting in `from..to`.
     /// Returns its offset and which needle matched.
-    pub fn find_any(&mut self, from: u64, to: u64, needles: &[&[u8]]) -> io::Result<Option<(u64, usize)>> {
+    pub fn find_any(
+        &mut self,
+        from: u64,
+        to: u64,
+        needles: &[&[u8]],
+    ) -> io::Result<Option<(u64, usize)>> {
         // Chunks overlap by (longest needle - 1) so a match straddling two
         // chunks is still seen.
         let overlap = needles.iter().map(|n| n.len()).max().unwrap_or(1) - 1;
         let mut pos = from;
         while pos < to {
-            let want  = ((to - pos) as usize).min(SEARCH_CHUNK) + overlap;
+            let want = ((to - pos) as usize).min(SEARCH_CHUNK) + overlap;
             let chunk = self.bytes(pos, want)?;
-            let best  = needles
+            let best = needles
                 .iter()
                 .enumerate()
                 .filter_map(|(i, needle)| find(chunk, needle).map(|p| (p, i)))
@@ -73,16 +83,19 @@ impl<'a> Window<'a> {
     }
 
     fn fill(&mut self, offset: u64, n: usize) -> io::Result<()> {
-        let block     = self.src.block_size();
-        let aligned   = offset - offset % block;
-        let need      = (offset - aligned) as usize + n;
+        let block = self.src.block_size();
+        let aligned = offset - offset % block;
+        let need = (offset - aligned) as usize + n;
         // Never ask a device for blocks past its end.
         let remaining = (self.size - aligned).next_multiple_of(block) as usize;
-        let want      = need.max(WINDOW_SIZE).next_multiple_of(block as usize).min(remaining);
+        let want = need
+            .max(WINDOW_SIZE)
+            .next_multiple_of(block as usize)
+            .min(remaining);
         self.buf.resize(want, 0);
         let got = match self.src.read_at(aligned, &mut self.buf) {
             Ok(got) => got,
-            Err(e)  => self.read_around_bad_blocks(aligned, block as usize, e)?,
+            Err(e) => self.read_around_bad_blocks(aligned, block as usize, e)?,
         };
         self.buf.truncate(got);
         self.start = aligned;
@@ -92,7 +105,12 @@ impl<'a> Window<'a> {
     /// Failing drives have blocks that can't be read. Read block by block
     /// and leave those zeroed, so one bad spot doesn't end the whole scan.
     /// Only if nothing at all is readable (drive unplugged) is it an error.
-    fn read_around_bad_blocks(&mut self, offset: u64, block: usize, first_error: io::Error) -> io::Result<usize> {
+    fn read_around_bad_blocks(
+        &mut self,
+        offset: u64,
+        block: usize,
+        first_error: io::Error,
+    ) -> io::Result<usize> {
         let mut readable = false;
         for (i, chunk) in self.buf.chunks_mut(block).enumerate() {
             match self.src.read_at(offset + (i * block) as u64, chunk) {
@@ -103,7 +121,11 @@ impl<'a> Window<'a> {
                 Err(_) => chunk.fill(0),
             }
         }
-        if readable { Ok(self.buf.len()) } else { Err(first_error) }
+        if readable {
+            Ok(self.buf.len())
+        } else {
+            Err(first_error)
+        }
     }
 }
 
@@ -122,17 +144,30 @@ mod tests {
         let mut w = Window::new(&mut data);
 
         let edge = WINDOW_SIZE as u64 - 2;
-        assert_eq!(w.bytes(edge, 4).unwrap(), &[edge as u8, (edge + 1) as u8, (edge + 2) as u8, (edge + 3) as u8]);
+        assert_eq!(
+            w.bytes(edge, 4).unwrap(),
+            &[
+                edge as u8,
+                (edge + 1) as u8,
+                (edge + 2) as u8,
+                (edge + 3) as u8
+            ]
+        );
         assert_eq!(w.bytes(total - 2, 10).unwrap().len(), 2);
         assert!(w.bytes(total, 10).unwrap().is_empty());
         assert_eq!(w.array::<4>(total - 3).unwrap(), None);
     }
 
     /// Fails any read that touches `bad`.
-    struct Flaky { data: Vec<u8>, bad: std::ops::Range<u64> }
+    struct Flaky {
+        data: Vec<u8>,
+        bad: std::ops::Range<u64>,
+    }
 
     impl BlockSource for Flaky {
-        fn size(&self) -> u64 { self.data.len() as u64 }
+        fn size(&self) -> u64 {
+            self.data.len() as u64
+        }
         fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
             if offset < self.bad.end && offset + buf.len() as u64 > self.bad.start {
                 return Err(io::Error::other("bad sector"));
@@ -143,7 +178,10 @@ mod tests {
 
     #[test]
     fn bad_blocks_read_as_zeros_and_the_rest_survives() {
-        let mut src = Flaky { data: vec![7; 4096], bad: 1024..1536 };
+        let mut src = Flaky {
+            data: vec![7; 4096],
+            bad: 1024..1536,
+        };
         let mut w = Window::new(&mut src);
         assert_eq!(w.bytes(1000, 4).unwrap(), &[7, 7, 7, 7]);
         assert_eq!(w.bytes(1024, 4).unwrap(), &[0, 0, 0, 0]);
@@ -152,7 +190,10 @@ mod tests {
 
     #[test]
     fn unreadable_source_is_an_error() {
-        let mut src = Flaky { data: vec![7; 4096], bad: 0..4096 };
+        let mut src = Flaky {
+            data: vec![7; 4096],
+            bad: 0..4096,
+        };
         assert!(Window::new(&mut src).bytes(0, 4).is_err());
     }
 
@@ -164,7 +205,10 @@ mod tests {
         let total = data.len() as u64;
         let mut w = Window::new(&mut data);
 
-        assert_eq!(w.find_any(0, total, &[b"nope!", b"%%EOF"]).unwrap(), Some((at as u64, 1)));
+        assert_eq!(
+            w.find_any(0, total, &[b"nope!", b"%%EOF"]).unwrap(),
+            Some((at as u64, 1))
+        );
         assert_eq!(w.find_any(0, at as u64, &[b"%%EOF"]).unwrap(), None);
     }
 }

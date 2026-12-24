@@ -7,7 +7,9 @@
 use std::collections::HashMap;
 use std::io;
 
-use super::{is_noise, join, le16, le32, le64, utf16, Allocation, DeletedFile, Modified, Timestamp, Volume};
+use super::{
+    Allocation, DeletedFile, Modified, Timestamp, Volume, is_noise, join, le16, le32, le64, utf16,
+};
 use crate::source::{Piece, Window};
 
 const IN_USE: u16 = 0x01;
@@ -36,16 +38,18 @@ enum Data {
 }
 
 struct Record {
-    in_use:   bool,
-    is_dir:   bool,
+    in_use: bool,
+    is_dir: bool,
     sequence: u16,
-    name:     Option<(String, u64, u16)>, // name, parent record, parent sequence
+    name: Option<(String, u64, u16)>, // name, parent record, parent sequence
     modified: Option<i64>,
-    data:     Option<Data>,
+    data: Option<Data>,
 }
 
 pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
-    let b = w.array::<512>(volume)?.ok_or(io::ErrorKind::UnexpectedEof)?;
+    let b = w
+        .array::<512>(volume)?
+        .ok_or(io::ErrorKind::UnexpectedEof)?;
     let sector = le16(&b, 11) as u64;
     let per_cluster = match b[13] {
         n if n > 0x80 => 1u64 << (256 - n as u32).min(31), // stored as a negative power of two
@@ -59,11 +63,19 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
         n if n < 0 => 1u64 << (-n as u32).min(16),
         n => n as u64 * cluster,
     };
-    let mft = Mft { volume, cluster, record_size };
+    let mft = Mft {
+        volume,
+        cluster,
+        record_size,
+    };
 
     // Record 0 is the MFT itself: its data map says where all records live.
-    let first = mft.record_at(w, volume + le64(&b, 48) * cluster)?.ok_or(io::ErrorKind::InvalidData)?;
-    let Some(Data::Runs { runs, size }) = first.data else { return Err(io::ErrorKind::InvalidData.into()) };
+    let first = mft
+        .record_at(w, volume + le64(&b, 48) * cluster)?
+        .ok_or(io::ErrorKind::InvalidData)?;
+    let Some(Data::Runs { runs, size }) = first.data else {
+        return Err(io::ErrorKind::InvalidData.into());
+    };
     let extents = mft.extents(&runs);
     let count = (size / record_size).min(MAX_RECORDS);
 
@@ -71,8 +83,12 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
     let mut deleted: Vec<(u64, Record)> = Vec::new();
     let mut bitmap = Vec::new();
     for index in 0..count {
-        let Some(offset) = locate(&extents, index * record_size) else { break };
-        let Some(record) = mft.record_at(w, offset)? else { continue };
+        let Some(offset) = locate(&extents, index * record_size) else {
+            break;
+        };
+        let Some(record) = mft.record_at(w, offset)? else {
+            continue;
+        };
         if index == BITMAP
             && let Some(Data::Runs { runs, size }) = &record.data
         {
@@ -80,13 +96,22 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
         }
         if record.is_dir {
             folders.insert(index, record);
-        } else if !record.in_use && index >= FIRST_USER_RECORD && record.name.is_some() && record.data.is_some() {
+        } else if !record.in_use
+            && index >= FIRST_USER_RECORD
+            && record.name.is_some()
+            && record.data.is_some()
+        {
             deleted.push((index, record));
         }
     }
 
     let total_clusters = len / cluster;
-    let mut allocation = Allocation::new(volume..volume + len, volume, cluster, total_clusters as usize);
+    let mut allocation = Allocation::new(
+        volume..volume + len,
+        volume,
+        cluster,
+        total_clusters as usize,
+    );
     for (i, byte) in bitmap.iter().enumerate() {
         for bit in 0..8 {
             if byte & (1 << bit) != 0 {
@@ -106,21 +131,37 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
             let modified = record.modified.map(Modified::Utc);
             Some(match record.data? {
                 Data::Resident(bytes) => DeletedFile {
-                    name, folder, size: bytes.len() as u64, pieces: vec![Piece::Bytes(bytes)], modified, intact: true,
+                    name,
+                    folder,
+                    size: bytes.len() as u64,
+                    pieces: vec![Piece::Bytes(bytes)],
+                    modified,
+                    intact: true,
                 },
                 Data::Runs { runs, size } => {
                     let intact = runs.iter().all(|&(lcn, n)| match lcn {
                         Some(lcn) => (lcn..lcn + n).all(|c| !allocation.is_used(c as usize)),
                         None => true,
                     });
-                    DeletedFile { name, folder, size, pieces: mft.pieces(&runs, size), modified, intact }
+                    DeletedFile {
+                        name,
+                        folder,
+                        size,
+                        pieces: mft.pieces(&runs, size),
+                        modified,
+                        intact,
+                    }
                 }
             })
         })
         .filter(|f| f.size > 0)
         .collect();
 
-    Ok(Volume { filesystem: "NTFS", files, allocation: Some(allocation) })
+    Ok(Volume {
+        filesystem: "NTFS",
+        files,
+        allocation: Some(allocation),
+    })
 }
 
 /// The folder path of a parent record. A deleted parent's record may since
@@ -129,10 +170,14 @@ fn folder_path(folders: &HashMap<u64, Record>, index: u64, sequence: u16, depth:
     if index == ROOT {
         return "/".into();
     }
-    let same_folder = |r: &Record| r.sequence == sequence || (!r.in_use && r.sequence == sequence.wrapping_add(1));
+    let same_folder = |r: &Record| {
+        r.sequence == sequence || (!r.in_use && r.sequence == sequence.wrapping_add(1))
+    };
     match folders.get(&index) {
         Some(folder) if depth < 64 && same_folder(folder) => match &folder.name {
-            Some((name, parent, parent_seq)) => join(&folder_path(folders, *parent, *parent_seq, depth + 1), name),
+            Some((name, parent, parent_seq)) => {
+                join(&folder_path(folders, *parent, *parent_seq, depth + 1), name)
+            }
             None => "/Unknown Folder".into(),
         },
         _ => "/Unknown Folder".into(),
@@ -151,14 +196,16 @@ fn locate(extents: &[(u64, u64)], mut pos: u64) -> Option<u64> {
 }
 
 struct Mft {
-    volume:      u64,
-    cluster:     u64,
+    volume: u64,
+    cluster: u64,
     record_size: u64,
 }
 
 impl Mft {
     fn extents(&self, runs: &[Run]) -> Vec<(u64, u64)> {
-        runs.iter().filter_map(|&(lcn, n)| lcn.map(|l| (self.volume + l * self.cluster, n * self.cluster))).collect()
+        runs.iter()
+            .filter_map(|&(lcn, n)| lcn.map(|l| (self.volume + l * self.cluster, n * self.cluster)))
+            .collect()
     }
 
     fn pieces(&self, runs: &[Run], size: u64) -> Vec<Piece> {
@@ -170,7 +217,10 @@ impl Mft {
             }
             let len = (n * self.cluster).min(remaining);
             pieces.push(match lcn {
-                Some(lcn) => Piece::Disk { offset: self.volume + lcn * self.cluster, len },
+                Some(lcn) => Piece::Disk {
+                    offset: self.volume + lcn * self.cluster,
+                    len,
+                },
                 None => Piece::Zeros(len),
             });
             remaining -= len;
@@ -182,7 +232,9 @@ impl Mft {
         let mut out = Vec::new();
         for piece in self.pieces(runs, size) {
             match piece {
-                Piece::Disk { offset, len } => out.extend_from_slice(w.bytes(offset, len as usize)?),
+                Piece::Disk { offset, len } => {
+                    out.extend_from_slice(w.bytes(offset, len as usize)?)
+                }
                 Piece::Zeros(len) => out.resize(out.len() + len as usize, 0),
                 Piece::Bytes(bytes) => out.extend(bytes),
             }
@@ -227,12 +279,12 @@ fn parse_record(rec: &[u8]) -> Option<Record> {
     }
     let flags = le16(rec, 22);
     let mut record = Record {
-        in_use:   flags & IN_USE != 0,
-        is_dir:   flags & IS_DIRECTORY != 0,
+        in_use: flags & IN_USE != 0,
+        is_dir: flags & IS_DIRECTORY != 0,
         sequence: le16(rec, 16),
-        name:     None,
+        name: None,
         modified: None,
-        data:     None,
+        data: None,
     };
     let mut best_namespace = u8::MAX;
 
@@ -255,10 +307,16 @@ fn parse_record(rec: &[u8]) -> Option<Record> {
                 }
             }
             FILE_NAME if resident => {
-                let Some(c) = resident_content(attr).filter(|c| c.len() >= 66) else { continue };
+                let Some(c) = resident_content(attr).filter(|c| c.len() >= 66) else {
+                    continue;
+                };
                 let (name_len, namespace) = (c[64] as usize, c[65]);
                 // Prefer the full Windows name over the 8.3 DOS alias.
-                let rank = match namespace { 1 | 3 => 0, 0 => 1, _ => 2 };
+                let rank = match namespace {
+                    1 | 3 => 0,
+                    0 => 1,
+                    _ => 2,
+                };
                 if rank < best_namespace && 66 + 2 * name_len <= c.len() {
                     best_namespace = rank;
                     let parent = le64(c, 0);
@@ -271,7 +329,10 @@ fn parse_record(rec: &[u8]) -> Option<Record> {
                     resident_content(attr).map(|c| Data::Resident(c.to_vec()))
                 } else if attr.len() >= 64 {
                     let runlist = attr.get(le16(attr, 32) as usize..).unwrap_or(&[]);
-                    Some(Data::Runs { runs: decode_runs(runlist), size: le64(attr, 48) })
+                    Some(Data::Runs {
+                        runs: decode_runs(runlist),
+                        size: le64(attr, 48),
+                    })
                 } else {
                     None
                 };
@@ -294,7 +355,12 @@ fn decode_runs(bytes: &[u8]) -> Vec<Run> {
     let (mut pos, mut lcn) = (0usize, 0i64);
     while let Some(&header) = bytes.get(pos) {
         let (len_size, off_size) = ((header & 0x0F) as usize, (header >> 4) as usize);
-        if header == 0 || len_size == 0 || len_size > 8 || off_size > 8 || pos + 1 + len_size + off_size > bytes.len() {
+        if header == 0
+            || len_size == 0
+            || len_size > 8
+            || off_size > 8
+            || pos + 1 + len_size + off_size > bytes.len()
+        {
             break;
         }
         pos += 1;
@@ -358,7 +424,13 @@ pub mod build {
         let bytes = v.to_le_bytes();
         (1..=8)
             .map(|n| bytes[..n].to_vec())
-            .find(|b| if signed { le_int(b) == v } else { le_uint(b) == v as u64 })
+            .find(|b| {
+                if signed {
+                    le_int(b) == v
+                } else {
+                    le_uint(b) == v as u64
+                }
+            })
             .unwrap()
     }
 
@@ -413,7 +485,7 @@ pub mod build {
         let mut r = vec![0u8; RECORD];
         r[..4].copy_from_slice(b"FILE");
         r[4..6].copy_from_slice(&0x30u16.to_le_bytes()); // update sequence array offset
-        r[6..8].copy_from_slice(&3u16.to_le_bytes());    // 1 check value + 2 sectors
+        r[6..8].copy_from_slice(&3u16.to_le_bytes()); // 1 check value + 2 sectors
         r[16..18].copy_from_slice(&sequence.to_le_bytes());
         r[20..22].copy_from_slice(&0x38u16.to_le_bytes());
         r[22..24].copy_from_slice(&flags.to_le_bytes());
@@ -456,7 +528,12 @@ mod tests {
 
     #[test]
     fn runs_round_trip_with_negative_and_sparse() {
-        let runs: Vec<Run> = vec![(Some(1000), 16), (Some(40), 3), (None, 8), (Some(70_000), 1)];
+        let runs: Vec<Run> = vec![
+            (Some(1000), 16),
+            (Some(40), 3),
+            (None, 8),
+            (Some(70_000), 1),
+        ];
         assert_eq!(decode_runs(&build::encode_runs(&runs)), runs);
     }
 

@@ -5,35 +5,32 @@
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
 
 mod choose;
+mod desktop;
+mod format;
 mod icons;
 mod results;
 mod scan;
 mod sidebar;
-mod theme;
-mod thumbs;
-mod types;
 #[cfg(test)]
 mod tests;
+mod theme;
+mod thumbnails;
+mod view;
 
 use crate::phone::iphone::{self, Backup};
 use crate::phone::{self as phones, Phone};
 use crate::source::drives::{self, Drive};
 
-/// What the background listing found: drives, phones on a cable, and
-/// iPhone backups.
-struct Listing {
-    drives:  io::Result<Vec<Drive>>,
-    phones:  Vec<Phone>,
-    backups: io::Result<Vec<Backup>>,
-}
-use thumbs::Thumbnails;
-use types::*;
+use crate::recovery::{FoundFile, ScanUpdate, Source};
+use desktop::default_output_dir;
+use thumbnails::Thumbnails;
+use view::{Filter, Sort, ViewMode};
 
 const OUTPUT_DIR_KEY: &str = "output_dir";
 const SORT_KEY: &str = "sort";
@@ -42,99 +39,118 @@ const VIEW_KEY: &str = "view";
 /// shows up by itself.
 const DRIVE_REFRESH: Duration = Duration::from_secs(3);
 
+/// Where the app is in its one job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Choose,
+    Scanning,
+    Done,
+}
+
+/// What the background listing found: drives, phones on a cable, and
+/// iPhone backups.
+struct Listing {
+    drives: io::Result<Vec<Drive>>,
+    phones: Vec<Phone>,
+    backups: io::Result<Vec<Backup>>,
+}
+
 /// What a cached results view was computed from.
 #[derive(PartialEq)]
 struct ViewKey {
-    scan:   u64,
-    files:  usize,
+    scan: u64,
+    files: usize,
     filter: Filter,
     search: String,
-    sort:   Sort,
+    sort: Sort,
 }
 
 pub struct ReclaimerApp {
     // Choosing
-    source:        Option<Source>,
-    drives:        Vec<Drive>,
-    phones:        Vec<Phone>,
-    backups:       Vec<Backup>,
+    source: Option<Source>,
+    drives: Vec<Drive>,
+    phones: Vec<Phone>,
+    backups: Vec<Backup>,
     /// macOS hides iPhone backups until the app has Full Disk Access.
     backups_locked: bool,
-    drives_rx:     Option<mpsc::Receiver<Listing>>,
+    drives_rx: Option<mpsc::Receiver<Listing>>,
     drives_listed: Option<Instant>,
-    output_dir:    PathBuf,
-    error:         Option<String>,
+    output_dir: PathBuf,
+    error: Option<String>,
 
     // Scanning
-    phase:         Phase,
-    found:         Vec<FoundFile>,
-    progress:      (u64, u64), // bytes done, total
-    stage:         &'static str,
-    started:       Instant,
-    stopped:       bool,
+    phase: Phase,
+    found: Vec<FoundFile>,
+    progress: (u64, u64), // bytes done, total
+    stage: &'static str,
+    started: Instant,
+    stopped: bool,
     /// Counts scans, so a new scan's results never reuse the last one's view.
-    scan_number:   u64,
-    scan_folder:   Option<PathBuf>,
-    scan_rx:       Option<mpsc::Receiver<ScanMsg>>,
-    scan_cancel:   Option<Arc<AtomicBool>>,
+    scan_number: u64,
+    scan_folder: Option<PathBuf>,
+    scan_rx: Option<mpsc::Receiver<ScanUpdate>>,
+    scan_cancel: Option<Arc<AtomicBool>>,
 
     // Browsing results
-    filter:        Filter,
-    search:        String,
-    sort:          Sort,
-    view_mode:     ViewMode,
+    filter: Filter,
+    search: String,
+    sort: Sort,
+    view_mode: ViewMode,
     /// The last filtered-and-sorted list, reused until something changes.
-    view:          std::cell::RefCell<Option<(ViewKey, Vec<usize>)>>,
-    selected:      Option<usize>,
-    thumbs:        Thumbnails,
+    view: std::cell::RefCell<Option<(ViewKey, Vec<usize>)>>,
+    selected: Option<usize>,
+    thumbnails: Thumbnails,
 
     // Native dialogs run on their own threads so the window stays live.
-    image_rx:      Option<mpsc::Receiver<Option<PathBuf>>>,
-    folder_rx:     Option<mpsc::Receiver<Option<PathBuf>>>,
+    image_rx: Option<mpsc::Receiver<Option<PathBuf>>>,
+    folder_rx: Option<mpsc::Receiver<Option<PathBuf>>>,
 }
 
 impl ReclaimerApp {
     /// `image`: a disk image to start with, e.g. from the command line.
     pub fn new(cc: &eframe::CreationContext<'_>, image: Option<PathBuf>) -> Self {
         theme::install(&cc.egui_ctx);
-        let output_dir = cc.storage
+        let output_dir = cc
+            .storage
             .and_then(|s| eframe::get_value(s, OUTPUT_DIR_KEY))
             .unwrap_or_else(default_output_dir);
         Self {
-            source:        image.map(Source::Image),
-            drives:        Vec::new(),
-            phones:        Vec::new(),
-            backups:       Vec::new(),
+            source: image.map(Source::Image),
+            drives: Vec::new(),
+            phones: Vec::new(),
+            backups: Vec::new(),
             backups_locked: false,
-            drives_rx:     None,
+            drives_rx: None,
             drives_listed: None,
             output_dir,
-            error:         None,
-            phase:         Phase::Choose,
-            found:         Vec::new(),
-            progress:      (0, 0),
-            stage:         "",
-            started:       Instant::now(),
-            stopped:       false,
-            scan_number:   0,
-            scan_folder:   None,
-            scan_rx:       None,
-            scan_cancel:   None,
-            filter:        Filter::All,
-            search:        String::new(),
-            sort:          cc.storage
+            error: None,
+            phase: Phase::Choose,
+            found: Vec::new(),
+            progress: (0, 0),
+            stage: "",
+            started: Instant::now(),
+            stopped: false,
+            scan_number: 0,
+            scan_folder: None,
+            scan_rx: None,
+            scan_cancel: None,
+            filter: Filter::All,
+            search: String::new(),
+            sort: cc
+                .storage
                 .and_then(|s| eframe::get_value::<String>(s, SORT_KEY))
                 .and_then(|s| Sort::from_setting(&s))
                 .unwrap_or_default(),
-            view_mode:     cc.storage
+            view_mode: cc
+                .storage
                 .and_then(|s| eframe::get_value::<String>(s, VIEW_KEY))
                 .and_then(|s| ViewMode::from_setting(&s))
                 .unwrap_or(ViewMode::List),
-            view:          Default::default(),
-            selected:      None,
-            thumbs:        Thumbnails::new(&cc.egui_ctx),
-            image_rx:      None,
-            folder_rx:     None,
+            view: Default::default(),
+            selected: None,
+            thumbnails: Thumbnails::new(&cc.egui_ctx),
+            image_rx: None,
+            folder_rx: None,
         }
     }
 
@@ -177,7 +193,11 @@ impl ReclaimerApp {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let backups = iphone::find_backups(&iphone::backup_folders());
-            let _ = tx.send(Listing { drives: drives::list(), phones: phones::connected(), backups });
+            let _ = tx.send(Listing {
+                drives: drives::list(),
+                phones: phones::connected(),
+                backups,
+            });
             ctx.request_repaint();
         });
     }
@@ -187,22 +207,8 @@ impl ReclaimerApp {
         self.error = None;
     }
 
-    /// Back to the Choose screen, keeping the chosen source.
-    fn new_scan(&mut self) {
-        self.cancel_scan();
-        self.scan_number += 1;
-        self.phase = Phase::Choose;
-        self.found.clear();
-        self.thumbs.clear();
-        self.selected = None;
-        self.filter = Filter::All;
-        self.search.clear();
-        self.error = None;
-        self.drives_listed = None; // refresh now
-    }
-
-    fn open_file(&self, idx: usize) {
-        if let Some(file) = self.found.get(idx) {
+    fn open_file(&self, index: usize) {
+        if let Some(file) = self.found.get(index) {
             let _ = open::that(&file.path);
         }
     }
@@ -216,7 +222,13 @@ impl ReclaimerApp {
     /// Indices of the files that pass the filter and search, in sort order.
     /// Computed once and reused until the files or the choices change.
     fn visible_files(&self) -> Vec<usize> {
-        let key = ViewKey { scan: self.scan_number, files: self.found.len(), filter: self.filter, search: self.search.clone(), sort: self.sort };
+        let key = ViewKey {
+            scan: self.scan_number,
+            files: self.found.len(),
+            filter: self.filter,
+            search: self.search.clone(),
+            sort: self.sort,
+        };
         if let Some((cached, ids)) = self.view.borrow().as_ref()
             && *cached == key
         {
@@ -232,33 +244,58 @@ impl ReclaimerApp {
                 query.is_empty()
                     || f.filename.to_lowercase().contains(&query)
                     || f.kind.to_lowercase().contains(&query)
-                    || f.folder.as_ref().is_some_and(|d| d.to_lowercase().contains(&query))
+                    || f.folder
+                        .as_ref()
+                        .is_some_and(|d| d.to_lowercase().contains(&query))
             })
             .map(|(i, _)| i)
             .collect();
         // Ties keep the order files were found in.
-        ids.sort_by(|&a, &b| self.sort.compare(&self.found[a], &self.found[b]).then(a.cmp(&b)));
+        ids.sort_by(|&a, &b| {
+            self.sort
+                .compare(&self.found[a], &self.found[b])
+                .then(a.cmp(&b))
+        });
         *self.view.borrow_mut() = Some((key, ids.clone()));
         ids
     }
 
     // ── Background results ─────────────────────────────────────────────────
 
+    /// Takes in whatever the background threads have sent since last frame.
     fn poll(&mut self, ctx: &egui::Context) {
-        self.thumbs.poll(ctx);
-
+        self.thumbnails.poll(ctx);
         if self.phase == Phase::Choose {
-            let dropped = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
-            if let Some(path) = dropped {
-                self.set_source(Source::Image(path));
-            }
-            let stale = self.drives_listed.is_none_or(|t| t.elapsed() >= DRIVE_REFRESH);
-            if stale && self.drives_rx.is_none() {
-                self.list_drives(ctx);
-            }
-            ctx.request_repaint_after(DRIVE_REFRESH);
+            self.poll_dropped_file(ctx);
+            self.refresh_drives(ctx);
         }
+        self.poll_dialogs();
+        self.poll_listing();
+        self.poll_scan();
+        if self.phase == Phase::Scanning {
+            // Keeps the time estimate moving between updates.
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
 
+    fn poll_dropped_file(&mut self, ctx: &egui::Context) {
+        let dropped = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
+        if let Some(path) = dropped {
+            self.set_source(Source::Image(path));
+        }
+    }
+
+    fn refresh_drives(&mut self, ctx: &egui::Context) {
+        let stale = self
+            .drives_listed
+            .is_none_or(|t| t.elapsed() >= DRIVE_REFRESH);
+        if stale {
+            self.list_drives(ctx);
+        }
+        ctx.request_repaint_after(DRIVE_REFRESH);
+    }
+
+    fn poll_dialogs(&mut self) {
         if let Some(rx) = &self.image_rx
             && let Ok(choice) = rx.try_recv()
         {
@@ -277,71 +314,80 @@ impl ReclaimerApp {
                 self.error = None;
             }
         }
+    }
 
-        if let Some(rx) = &self.drives_rx
-            && let Ok(listing) = rx.try_recv()
-        {
-            self.drives_rx = None;
-            self.drives_listed = Some(Instant::now());
-            // A failed listing keeps the last good one: images still work.
-            if let Ok(list) = listing.drives {
-                // Keep the chosen drive in sync; forget it if it was unplugged.
-                if let Some(Source::Drive(chosen)) = &self.source {
-                    let current = list.iter().find(|d| d.path == chosen.path).cloned();
-                    self.source = current.map(Source::Drive);
-                }
-                self.drives = list;
+    fn poll_listing(&mut self) {
+        let Some(Ok(listing)) = self.drives_rx.as_ref().map(mpsc::Receiver::try_recv) else {
+            return;
+        };
+        self.drives_rx = None;
+        self.drives_listed = Some(Instant::now());
+
+        // A failed listing keeps the last good one: images still work.
+        if let Ok(drives) = listing.drives {
+            // Keep the chosen drive in sync; forget it if it was unplugged.
+            if let Some(Source::Drive(chosen)) = &self.source {
+                let current = drives.iter().find(|d| d.path == chosen.path).cloned();
+                self.source = current.map(Source::Drive);
             }
-            // Same for a phone that was unplugged.
-            if let Some(Source::Phone(chosen)) = &self.source {
-                let current = listing.phones.iter().find(|p| p.id == chosen.id).cloned();
-                self.source = current.map(Source::Phone);
-            }
-            // A phone that shows up is almost certainly what the user came
-            // for: choose it if nothing else is chosen.
-            let new_phone = listing.phones.iter().find(|p| !self.phones.iter().any(|old| old.id == p.id)).cloned();
-            if self.source.is_none()
-                && let Some(phone) = new_phone
-            {
-                self.source = Some(Source::Phone(phone));
-            }
-            self.phones = listing.phones;
-            match listing.backups {
-                Ok(list) => {
-                    self.backups = list;
-                    self.backups_locked = false;
-                }
-                Err(e) => self.backups_locked = e.kind() == io::ErrorKind::PermissionDenied,
-            }
+            self.drives = drives;
         }
 
-        let messages: Vec<ScanMsg> = match &self.scan_rx {
+        // Same for a phone that was unplugged.
+        if let Some(Source::Phone(chosen)) = &self.source {
+            let current = listing.phones.iter().find(|p| p.id == chosen.id).cloned();
+            self.source = current.map(Source::Phone);
+        }
+        // A phone that shows up is almost certainly what the user came for:
+        // choose it if nothing else is chosen.
+        if self.source.is_none() {
+            let is_new = |phone: &&Phone| !self.phones.iter().any(|old| old.id == phone.id);
+            self.source = listing
+                .phones
+                .iter()
+                .find(is_new)
+                .cloned()
+                .map(Source::Phone);
+        }
+        self.phones = listing.phones;
+
+        match listing.backups {
+            Ok(backups) => {
+                self.backups = backups;
+                self.backups_locked = false;
+            }
+            Err(e) => self.backups_locked = e.kind() == io::ErrorKind::PermissionDenied,
+        }
+    }
+
+    fn poll_scan(&mut self) {
+        let updates: Vec<ScanUpdate> = match &self.scan_rx {
             Some(rx) => rx.try_iter().collect(),
-            None => Vec::new(),
+            None => return,
         };
-        for msg in messages {
-            match msg {
-                ScanMsg::Started { folder } => self.scan_folder = Some(folder),
-                ScanMsg::Progress { done, total } => self.progress = (done, total),
-                ScanMsg::Found(file) => self.found.push(file),
-                ScanMsg::Stage(stage) => self.stage = stage,
-                ScanMsg::Done => {
+        for update in updates {
+            match update {
+                ScanUpdate::Started { folder } => self.scan_folder = Some(folder),
+                ScanUpdate::Progress { done, total } => self.progress = (done, total),
+                ScanUpdate::Found(file) => self.found.push(file),
+                ScanUpdate::Stage(stage) => self.stage = stage,
+                ScanUpdate::Done => {
                     self.phase = Phase::Done;
                     self.scan_rx = None;
                     self.scan_cancel = None;
                 }
-                ScanMsg::Error(message) => {
+                ScanUpdate::Error(message) => {
                     self.scan_rx = None;
                     self.scan_cancel = None;
                     self.error = Some(message);
                     // Nothing to show? Go back so the problem can be fixed.
-                    self.phase = if self.found.is_empty() { Phase::Choose } else { Phase::Done };
+                    self.phase = if self.found.is_empty() {
+                        Phase::Choose
+                    } else {
+                        Phase::Done
+                    };
                 }
             }
-        }
-
-        if self.phase == Phase::Scanning {
-            ctx.request_repaint_after(Duration::from_millis(250));
         }
     }
 }
@@ -366,23 +412,34 @@ impl eframe::App for ReclaimerApp {
             Phase::Scanning | Phase::Done => self.results_screen(ui),
         }
 
-        let window = ctx.content_rect();
-
         // No drag handling here: macOS's own (transparent) title bar already
         // moves the window. Asking it to drag as well made the two race and
         // log "Window move completed without beginning".
 
         if self.phase == Phase::Choose && ctx.input(|i| !i.raw.hovered_files.is_empty()) {
-            let c = theme::colors(&ctx);
-            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop")));
-            painter.rect_filled(window, 0.0, c.bg.gamma_multiply(0.92));
-            painter.rect_stroke(
-                window.shrink(16.0),
-                egui::CornerRadius::same(theme::RADIUS + 4),
-                egui::Stroke::new(2.0_f32, c.accent),
-                egui::StrokeKind::Inside,
-            );
-            painter.text(window.center(), egui::Align2::CENTER_CENTER, "Drop to scan this disk image", theme::semibold(20.0), c.text);
+            paint_drop_hint(&ctx);
         }
     }
+}
+
+/// Covers the window while a file is dragged over it.
+fn paint_drop_hint(ctx: &egui::Context) {
+    let palette = theme::colors(ctx);
+    let window = ctx.content_rect();
+    let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::new("drop"));
+    let painter = ctx.layer_painter(layer);
+    painter.rect_filled(window, 0.0, palette.bg.gamma_multiply(0.92));
+    painter.rect_stroke(
+        window.shrink(16.0),
+        egui::CornerRadius::same(theme::RADIUS + 4),
+        egui::Stroke::new(2.0_f32, palette.accent),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        window.center(),
+        egui::Align2::CENTER_CENTER,
+        "Drop to scan this disk image",
+        theme::semibold(20.0),
+        palette.text,
+    );
 }

@@ -19,11 +19,11 @@ use crate::sqlite::{Database, Table, Value};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Message {
-    pub sent:             Option<Modified>,
-    pub from_me:          bool,
+    pub sent: Option<Modified>,
+    pub from_me: bool,
     /// The other person's phone number or email, when known.
-    pub contact:          Option<String>,
-    pub text:             String,
+    pub contact: Option<String>,
+    pub text: String,
     /// Still in Recently Deleted, rather than read from free space.
     pub recently_deleted: bool,
 }
@@ -35,14 +35,17 @@ const APPLE_EPOCH: i64 = 978_307_200;
 pub fn deleted_messages(db: Vec<u8>, wal: Option<&[u8]>) -> io::Result<Vec<Message>> {
     let db = Database::open_with_wal(db, wal)?;
     let messages = db.table("message")?;
-    let contacts = db.table("handle").map(|handles| contacts(&handles)).unwrap_or_default();
+    let contacts = db
+        .table("handle")
+        .map(|handles| contacts(&handles))
+        .unwrap_or_default();
 
     let column = |name: &str| messages.column(name);
     let columns = Columns {
-        text:    column("text"),
-        body:    column("attributedBody"),
-        handle:  column("handle_id"),
-        date:    column("date"),
+        text: column("text"),
+        body: column("attributedBody"),
+        handle: column("handle_id"),
+        date: column("date"),
         from_me: column("is_from_me"),
     };
     let read = |row: &[Value], recently_deleted: bool| -> Option<Message> {
@@ -50,16 +53,24 @@ pub fn deleted_messages(db: Vec<u8>, wal: Option<&[u8]>) -> io::Result<Vec<Messa
         let text = get(columns.text)
             .and_then(Value::as_text)
             .map(str::to_string)
-            .or_else(|| get(columns.body).and_then(Value::as_blob).and_then(attributed_text))?;
+            .or_else(|| {
+                get(columns.body)
+                    .and_then(Value::as_blob)
+                    .and_then(attributed_text)
+            })?;
         // U+FFFC stands in for an attachment, which has its own file.
         let text = text.replace('\u{FFFC}', "").trim().to_string();
         if text.is_empty() {
             return None;
         }
         Some(Message {
-            sent: get(columns.date).and_then(Value::as_int).and_then(apple_time),
+            sent: get(columns.date)
+                .and_then(Value::as_int)
+                .and_then(apple_time),
             from_me: get(columns.from_me).and_then(Value::as_int) == Some(1),
-            contact: get(columns.handle).and_then(Value::as_int).and_then(|h| contacts.get(&h).cloned()),
+            contact: get(columns.handle)
+                .and_then(Value::as_int)
+                .and_then(|h| contacts.get(&h).cloned()),
             text,
             recently_deleted,
         })
@@ -67,31 +78,50 @@ pub fn deleted_messages(db: Vec<u8>, wal: Option<&[u8]>) -> io::Result<Vec<Messa
 
     let mut found = Vec::new();
     // Recently Deleted: still in the table, listed in the join table.
-    if let (Ok(join), Some(rowid)) = (db.table("chat_recoverable_message_join"), messages.column("ROWID"))
-        && let Some(message_id) = join.column("message_id")
+    if let (Ok(join), Some(rowid)) = (
+        db.table("chat_recoverable_message_join"),
+        messages.column("ROWID"),
+    ) && let Some(message_id) = join.column("message_id")
     {
-        let trashed: HashSet<i64> = join.rows.iter().filter_map(|r| r[message_id].as_int()).collect();
-        let in_trash = messages.rows.iter().filter(|r| r[rowid].as_int().is_some_and(|id| trashed.contains(&id)));
+        let trashed: HashSet<i64> = join
+            .rows
+            .iter()
+            .filter_map(|r| r[message_id].as_int())
+            .collect();
+        let in_trash = messages
+            .rows
+            .iter()
+            .filter(|r| r[rowid].as_int().is_some_and(|id| trashed.contains(&id)));
         found.extend(in_trash.filter_map(|r| read(r, true)));
     }
-    found.extend(db.deleted_rows("message")?.iter().filter_map(|r| read(&r.values, false)));
+    found.extend(
+        db.deleted_rows("message")?
+            .iter()
+            .filter_map(|r| read(&r.values, false)),
+    );
 
     found.sort_by_key(|m| m.sent.map(|s| s.local()));
     Ok(found)
 }
 
 struct Columns {
-    text:    Option<usize>,
-    body:    Option<usize>,
-    handle:  Option<usize>,
-    date:    Option<usize>,
+    text: Option<usize>,
+    body: Option<usize>,
+    handle: Option<usize>,
+    date: Option<usize>,
     from_me: Option<usize>,
 }
 
 /// handle ROWID → phone number or email.
 fn contacts(handles: &Table) -> HashMap<i64, String> {
-    let (Some(rowid), Some(id)) = (handles.column("ROWID"), handles.column("id")) else { return HashMap::new() };
-    handles.rows.iter().filter_map(|r| Some((r[rowid].as_int()?, r[id].as_text()?.to_string()))).collect()
+    let (Some(rowid), Some(id)) = (handles.column("ROWID"), handles.column("id")) else {
+        return HashMap::new();
+    };
+    handles
+        .rows
+        .iter()
+        .filter_map(|r| Some((r[rowid].as_int()?, r[id].as_text()?.to_string())))
+        .collect()
 }
 
 /// Messages dates count from 2001: in seconds before iOS 11, in nanoseconds since.
@@ -99,7 +129,11 @@ fn apple_time(value: i64) -> Option<Modified> {
     if value <= 0 {
         return None;
     }
-    let seconds = if value > 100_000_000_000 { value / 1_000_000_000 } else { value };
+    let seconds = if value > 100_000_000_000 {
+        value / 1_000_000_000
+    } else {
+        value
+    };
     Some(Modified::Utc(seconds + APPLE_EPOCH))
 }
 
@@ -109,10 +143,21 @@ fn apple_time(value: i64) -> Option<Modified> {
 /// follows, 0x82 a 32-bit one (both little-endian).
 fn attributed_text(blob: &[u8]) -> Option<String> {
     let class = blob.windows(8).position(|w| w == b"NSString")? + 8;
-    let plus = class + blob.get(class..class + 8)?.iter().position(|&b| b == b'+')? + 1;
+    let plus = class
+        + blob
+            .get(class..class + 8)?
+            .iter()
+            .position(|&b| b == b'+')?
+        + 1;
     let (len, at) = match *blob.get(plus)? {
-        0x81 => (u16::from_le_bytes(blob.get(plus + 1..plus + 3)?.try_into().ok()?) as usize, plus + 3),
-        0x82 => (u32::from_le_bytes(blob.get(plus + 1..plus + 5)?.try_into().ok()?) as usize, plus + 5),
+        0x81 => (
+            u16::from_le_bytes(blob.get(plus + 1..plus + 3)?.try_into().ok()?) as usize,
+            plus + 3,
+        ),
+        0x82 => (
+            u32::from_le_bytes(blob.get(plus + 1..plus + 5)?.try_into().ok()?) as usize,
+            plus + 5,
+        ),
         n if n < 0x80 => (n as usize, plus + 1),
         _ => return None,
     };
@@ -141,11 +186,22 @@ pub fn document(device: &str, messages: &[Message]) -> String {
         for m in list {
             let when = m.sent.map(|s| {
                 let t = s.local();
-                format!("{}-{:02}-{:02} {:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute)
+                format!(
+                    "{}-{:02}-{:02} {:02}:{:02}",
+                    t.year, t.month, t.day, t.hour, t.minute
+                )
             });
             let who = if m.from_me { "Me" } else { contact };
-            let trash = if m.recently_deleted { " (Recently Deleted)" } else { "" };
-            let _ = writeln!(out, "{}  {who}{trash}", when.as_deref().unwrap_or("No date"));
+            let trash = if m.recently_deleted {
+                " (Recently Deleted)"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                out,
+                "{}  {who}{trash}",
+                when.as_deref().unwrap_or("No date")
+            );
             for line in m.text.lines() {
                 let _ = writeln!(out, "    {line}");
             }
@@ -181,7 +237,10 @@ mod tests {
     fn dates_in_seconds_and_nanoseconds() {
         // 1 Jan 2021 00:00 UTC, as iOS 10 and iOS 11+ store it.
         assert_eq!(apple_time(631_152_000), Some(Modified::Utc(1_609_459_200)));
-        assert_eq!(apple_time(631_152_000_000_000_000), Some(Modified::Utc(1_609_459_200)));
+        assert_eq!(
+            apple_time(631_152_000_000_000_000),
+            Some(Modified::Utc(1_609_459_200))
+        );
         assert_eq!(apple_time(0), None);
     }
 }

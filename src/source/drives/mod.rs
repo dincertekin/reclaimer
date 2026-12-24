@@ -2,9 +2,9 @@
 //! folders live on them — so we never save recovered files onto the drive
 //! we are recovering from.
 
+use super::FileSource;
 use std::io;
 use std::path::{Path, PathBuf};
-use super::FileSource;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -26,15 +26,15 @@ use windows as platform;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drive {
     /// Device path: /dev/rdisk4, /dev/sdb, \\.\PhysicalDrive1
-    pub path:         PathBuf,
+    pub path: PathBuf,
     /// What people call it: the volume name when there is one, else the model.
-    pub name:         String,
-    pub model:        String,
-    pub size:         u64,
-    pub removable:    bool,
+    pub name: String,
+    pub model: String,
+    pub size: u64,
+    pub removable: bool,
     /// Hardware-encrypted storage reads back as noise, so nothing can be
     /// recovered from it.
-    pub encrypted:    bool,
+    pub encrypted: bool,
     /// Where this drive's volumes are mounted.
     pub mount_points: Vec<PathBuf>,
 }
@@ -43,7 +43,9 @@ impl Drive {
     /// Is `path` on this drive? Used to refuse saving onto the source.
     pub fn holds(&self, path: &Path) -> bool {
         let path = canonical_existing(path);
-        self.mount_points.iter().any(|m| path.starts_with(canonical_existing(m)))
+        self.mount_points
+            .iter()
+            .any(|m| path.starts_with(canonical_existing(m)))
     }
 }
 
@@ -64,7 +66,10 @@ pub fn open(drive: &Drive) -> io::Result<FileSource> {
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     return platform::open(&drive.path);
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-    Err(io::Error::new(io::ErrorKind::Unsupported, format!("Can't open {} on this system", drive.name)))
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!("Can't open {} on this system", drive.name),
+    ))
 }
 
 /// Canonical form of the deepest part of `path` that exists — the output
@@ -72,7 +77,11 @@ pub fn open(drive: &Drive) -> io::Result<FileSource> {
 fn canonical_existing(path: &Path) -> PathBuf {
     let canonical = path
         .ancestors()
-        .find_map(|p| p.canonicalize().ok().map(|c| c.join(path.strip_prefix(p).unwrap_or(Path::new("")))))
+        .find_map(|p| {
+            p.canonicalize()
+                .ok()
+                .map(|c| c.join(path.strip_prefix(p).unwrap_or(Path::new(""))))
+        })
         .unwrap_or_else(|| path.to_path_buf());
     strip_verbatim(canonical)
 }
@@ -91,8 +100,13 @@ mod tests {
 
     fn drive(mounts: &[&str]) -> Drive {
         Drive {
-            path: "/dev/test".into(), name: "Test".into(), model: String::new(),
-            size: 0, removable: true, encrypted: false, mount_points: mounts.iter().map(PathBuf::from).collect(),
+            path: "/dev/test".into(),
+            name: "Test".into(),
+            model: String::new(),
+            size: 0,
+            removable: true,
+            encrypted: false,
+            mount_points: mounts.iter().map(PathBuf::from).collect(),
         }
     }
 

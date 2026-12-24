@@ -3,10 +3,13 @@
 //! Linearized ("fast web view") PDFs state their exact length up front, and
 //! we use that when present.
 
+use super::{Carved, Kind, Window, contains};
 use std::io;
-use super::{contains, Carved, Kind, Window};
 
-const KIND: Kind = Kind { name: "PDF", ext: "pdf" };
+const KIND: Kind = Kind {
+    name: "PDF",
+    ext: "pdf",
+};
 const HEADER: &[u8] = b"%PDF-";
 const EOF_MARK: &[u8] = b"%%EOF";
 /// How far past an `%%EOF` we look for an appended update.
@@ -19,7 +22,10 @@ pub fn matches(h: &[u8]) -> bool {
 pub fn carve(w: &mut Window, start: u64, limit: u64) -> io::Result<Option<Carved>> {
     if let Some(len) = linearized_len(w, start)?
         && start + len <= limit
-        && contains(w.bytes(start + len - len.min(32), len.min(32) as usize)?, EOF_MARK)
+        && contains(
+            w.bytes(start + len - len.min(32), len.min(32) as usize)?,
+            EOF_MARK,
+        )
     {
         return Ok(Some(Carved::complete(len, KIND)));
     }
@@ -46,7 +52,10 @@ fn linearized_len(w: &mut Window, start: u64) -> io::Result<Option<u64>> {
     if !contains(head, b"/Linearized") {
         return Ok(None);
     }
-    let Some(key) = head.windows(3).position(|k| k[0] == b'/' && k[1] == b'L' && k[2].is_ascii_whitespace()) else {
+    let Some(key) = head
+        .windows(3)
+        .position(|k| k[0] == b'/' && k[1] == b'L' && k[2].is_ascii_whitespace())
+    else {
         return Ok(None);
     };
     let digits: String = head[key + 2..]
@@ -60,7 +69,10 @@ fn linearized_len(w: &mut Window, start: u64) -> io::Result<Option<u64>> {
 
 fn line_ending_len(w: &mut Window, at: u64) -> io::Result<u64> {
     let tail = w.bytes(at, 2)?;
-    Ok(tail.iter().take_while(|c| matches!(c, b'\r' | b'\n')).count() as u64)
+    Ok(tail
+        .iter()
+        .take_while(|c| matches!(c, b'\r' | b'\n'))
+        .count() as u64)
 }
 
 #[cfg(test)]
@@ -77,7 +89,10 @@ mod tests {
     fn includes_appended_updates() {
         let pdf = sample();
         let data = [pdf.clone(), vec![0; 100]].concat();
-        assert_eq!(carve_vec(data, carve), Some(Carved::complete(pdf.len() as u64, KIND)));
+        assert_eq!(
+            carve_vec(data, carve),
+            Some(Carved::complete(pdf.len() as u64, KIND))
+        );
     }
 
     #[test]
@@ -89,10 +104,15 @@ mod tests {
 
     #[test]
     fn uses_linearized_length() {
-        let body = |len: usize| format!("%PDF-1.5\n1 0 obj <</Linearized 1 /L {len:06} >> endobj\n%%EOF\nxref\n%%EOF\n");
+        let body = |len: usize| {
+            format!("%PDF-1.5\n1 0 obj <</Linearized 1 /L {len:06} >> endobj\n%%EOF\nxref\n%%EOF\n")
+        };
         let pdf = body(body(0).len()).into_bytes();
         let data = [pdf.clone(), b"junk %%EOF\n".to_vec()].concat();
-        assert_eq!(carve_vec(data, carve), Some(Carved::complete(pdf.len() as u64, KIND)));
+        assert_eq!(
+            carve_vec(data, carve),
+            Some(Carved::complete(pdf.len() as u64, KIND))
+        );
     }
 
     #[test]

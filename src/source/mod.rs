@@ -28,8 +28,8 @@ pub trait BlockSource {
 
 /// A source backed by an open file: a disk image or a raw device.
 pub struct FileSource {
-    file:       File,
-    size:       u64,
+    file: File,
+    size: u64,
     block_size: u64,
 }
 
@@ -38,19 +38,30 @@ impl FileSource {
     pub fn image(path: &Path) -> io::Result<Self> {
         let file = File::open(path)?;
         let size = file.metadata()?.len();
-        Ok(Self { file, size, block_size: 512 })
+        Ok(Self {
+            file,
+            size,
+            block_size: 512,
+        })
     }
 
     /// Wraps an already-opened device. Devices can't report their own size
     /// through file metadata, so the platform code supplies it.
     pub(crate) fn device(file: File, size: u64, block_size: u64) -> Self {
-        Self { file, size, block_size: block_size.max(512) }
+        Self {
+            file,
+            size,
+            block_size: block_size.max(512),
+        }
     }
 
     /// A second handle to the same source. Reads are positional, so the two
     /// never disturb each other — and a drive needs only one permission prompt.
     pub fn try_clone(&self) -> io::Result<Self> {
-        Ok(Self { file: self.file.try_clone()?, ..*self })
+        Ok(Self {
+            file: self.file.try_clone()?,
+            ..*self
+        })
     }
 }
 

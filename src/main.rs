@@ -1,22 +1,25 @@
 // Release builds on Windows are GUI apps: no console window behind them.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod source;
 mod fs;
-mod media;
-mod phone;
-mod scanner;
-mod sqlite;
-mod ui;
 #[cfg(test)]
 mod fuzz;
+mod media;
+mod phone;
+mod recovery;
+mod scanner;
+mod source;
+mod sqlite;
+mod ui;
 
 fn main() -> eframe::Result<()> {
     // `Reclaimer --diagnose`: print what Reclaimer can see, for bug reports.
     if std::env::args().nth(1).as_deref() == Some("--diagnose") {
         println!("{}", phone::diagnose());
         match source::drives::list() {
-            Ok(drives) => drives.iter().for_each(|d| println!("Drive: {} ({}, {} bytes)", d.name, d.path.display(), d.size)),
+            Ok(drives) => drives.iter().for_each(|d| {
+                println!("Drive: {} ({}, {} bytes)", d.name, d.path.display(), d.size)
+            }),
             Err(e) => println!("Drives: listing failed ({e})"),
         }
         return Ok(());
@@ -58,11 +61,11 @@ fn main() -> eframe::Result<()> {
 
 fn load_icon() -> Option<eframe::egui::IconData> {
     let bytes = include_bytes!("../icons/icon.png");
-    let img   = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
     let (w, h) = img.dimensions();
     Some(eframe::egui::IconData {
-        rgba:   img.into_raw(),
-        width:  w,
+        rgba: img.into_raw(),
+        width: w,
         height: h,
     })
 }

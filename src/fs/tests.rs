@@ -11,10 +11,13 @@ fn read(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
 }
 
-/// The two photos stored in test.img.
+/// The two photos stored in photos.img.
 fn photos() -> (Vec<u8>, Vec<u8>) {
-    let image = read("test.img");
-    (image[1024..1024 + 94_978].to_vec(), image[102_400..102_400 + 42_355].to_vec())
+    let image = read("testdata/photos.img");
+    (
+        image[1024..1024 + 94_978].to_vec(),
+        image[102_400..102_400 + 42_355].to_vec(),
+    )
 }
 
 fn contents(image: &mut Vec<u8>, file: &DeletedFile) -> Vec<u8> {
@@ -22,7 +25,9 @@ fn contents(image: &mut Vec<u8>, file: &DeletedFile) -> Vec<u8> {
     let mut out = Vec::new();
     for piece in &file.pieces {
         match piece {
-            Piece::Disk { offset, len } => out.extend_from_slice(w.bytes(*offset, *len as usize).unwrap()),
+            Piece::Disk { offset, len } => {
+                out.extend_from_slice(w.bytes(*offset, *len as usize).unwrap())
+            }
             Piece::Zeros(len) => out.resize(out.len() + *len as usize, 0),
             Piece::Bytes(bytes) => out.extend(bytes),
         }
@@ -41,13 +46,25 @@ fn file<'a>(volume: &'a Volume, folder: &str, name: &str) -> &'a DeletedFile {
         .files
         .iter()
         .find(|f| f.folder == folder && f.name == name)
-        .unwrap_or_else(|| panic!("{folder}/{name} not found in {:?}", volume.files.iter().map(|f| (&f.folder, &f.name)).collect::<Vec<_>>()))
+        .unwrap_or_else(|| {
+            panic!(
+                "{folder}/{name} not found in {:?}",
+                volume
+                    .files
+                    .iter()
+                    .map(|f| (&f.folder, &f.name))
+                    .collect::<Vec<_>>()
+            )
+        })
 }
 
 #[test]
 fn fat12_and_fat16_recover_the_deleted_photo() {
     let (photo, _) = photos();
-    for (fixture, kind) in [("testdata/fat12.img", "FAT12"), ("testdata/fat16.img", "FAT16")] {
+    for (fixture, kind) in [
+        ("testdata/fat12.img", "FAT12"),
+        ("testdata/fat16.img", "FAT16"),
+    ] {
         let mut image = read(fixture);
         let volume = only_volume(&mut image);
         assert_eq!(volume.filesystem, kind);
@@ -56,7 +73,13 @@ fn fat12_and_fat16_recover_the_deleted_photo() {
         let f = file(&volume, "/DCIM", "_MG_0001.JPG");
         assert!(f.intact);
         assert_eq!(contents(&mut image, f), photo, "{kind}");
-        let when = Timestamp { year: 2026, month: 11, day: 7, hour: 4, minute: 45 };
+        let when = Timestamp {
+            year: 2026,
+            month: 11,
+            day: 7,
+            hour: 4,
+            minute: 45,
+        };
         assert_eq!(f.modified, Some(Modified::Local(when)));
 
         // The folder holding the other photo was overwritten by macOS right
@@ -88,7 +111,9 @@ fn exfat_recovers_full_names_and_deleted_folders() {
 fn fat32_written_by_another_implementation() {
     let (first, second) = photos();
     let mut disk = std::io::Cursor::new(vec![0u8; 40 << 20]);
-    let options = fatfs::FormatVolumeOptions::new().fat_type(fatfs::FatType::Fat32).bytes_per_cluster(512);
+    let options = fatfs::FormatVolumeOptions::new()
+        .fat_type(fatfs::FatType::Fat32)
+        .bytes_per_cluster(512);
     fatfs::format_volume(&mut disk, options).unwrap();
     {
         let fs = fatfs::FileSystem::new(&mut disk, fatfs::FsOptions::new()).unwrap();
@@ -96,9 +121,18 @@ fn fat32_written_by_another_implementation() {
             let root = fs.root_dir();
             root.create_dir("DCIM").unwrap();
             root.create_dir("Holiday Photos").unwrap();
-            root.create_file("DCIM/IMG_0001.JPG").unwrap().write_all(&first).unwrap();
-            root.create_file("Holiday Photos/Puppy and kitten.jpg").unwrap().write_all(&second).unwrap();
-            root.create_file("notes.txt").unwrap().write_all(b"still here").unwrap();
+            root.create_file("DCIM/IMG_0001.JPG")
+                .unwrap()
+                .write_all(&first)
+                .unwrap();
+            root.create_file("Holiday Photos/Puppy and kitten.jpg")
+                .unwrap()
+                .write_all(&second)
+                .unwrap();
+            root.create_file("notes.txt")
+                .unwrap()
+                .write_all(b"still here")
+                .unwrap();
             root.remove("DCIM/IMG_0001.JPG").unwrap();
             root.remove("Holiday Photos/Puppy and kitten.jpg").unwrap();
             root.remove("Holiday Photos").unwrap();
@@ -109,7 +143,11 @@ fn fat32_written_by_another_implementation() {
     let volume = only_volume(&mut image);
     assert_eq!(volume.filesystem, "FAT32");
 
-    let a = volume.files.iter().find(|f| f.folder == "/DCIM" && f.name.ends_with("MG_0001.JPG")).expect("photo in /DCIM");
+    let a = volume
+        .files
+        .iter()
+        .find(|f| f.folder == "/DCIM" && f.name.ends_with("MG_0001.JPG"))
+        .expect("photo in /DCIM");
     let b = file(&volume, "/Holiday Photos", "Puppy and kitten.jpg"); // long name survives
     assert!(a.intact && b.intact);
     assert_eq!(contents(&mut image, a), first);
@@ -135,21 +173,83 @@ fn ntfs_image() -> Vec<u8> {
     vol[..512].copy_from_slice(&boot_sector(clusters, 4));
 
     let mut records: Vec<(usize, Vec<u8>)> = vec![
-        (0, record(1, IN_USE, &[file_name(5, 5, "$MFT"), non_resident_data(&[(Some(4), 10)], 40 * 1024)])),
+        (
+            0,
+            record(
+                1,
+                IN_USE,
+                &[
+                    file_name(5, 5, "$MFT"),
+                    non_resident_data(&[(Some(4), 10)], 40 * 1024),
+                ],
+            ),
+        ),
         (5, record(5, IN_USE | DIR, &[file_name(5, 5, ".")])),
-        (6, record(6, IN_USE, &[file_name(5, 5, "$Bitmap"), non_resident_data(&[(Some(20), 1)], clusters / 8)])),
+        (
+            6,
+            record(
+                6,
+                IN_USE,
+                &[
+                    file_name(5, 5, "$Bitmap"),
+                    non_resident_data(&[(Some(20), 1)], clusters / 8),
+                ],
+            ),
+        ),
         // Deleted, fragmented in two runs.
-        (30, record(2, 0, &[standard_information(modified), file_name(5, 5, "IMG_2001.JPG"), non_resident_data(&[(Some(32), 10), (Some(60), 14)], first.len() as u64)])),
+        (
+            30,
+            record(
+                2,
+                0,
+                &[
+                    standard_information(modified),
+                    file_name(5, 5, "IMG_2001.JPG"),
+                    non_resident_data(&[(Some(32), 10), (Some(60), 14)], first.len() as u64),
+                ],
+            ),
+        ),
         // Deleted, small enough to live inside its record.
-        (31, record(2, 0, &[file_name(5, 5, "note.txt"), resident(DATA, b"hello ntfs")])),
+        (
+            31,
+            record(
+                2,
+                0,
+                &[file_name(5, 5, "note.txt"), resident(DATA, b"hello ntfs")],
+            ),
+        ),
         // A deleted folder (sequence bumped on deletion) and a file in it,
         // part of whose space has been reused.
         (32, record(3, DIR, &[file_name(5, 5, "Old Photos")])),
-        (33, record(2, 0, &[file_name(32, 2, "kitten.jpg"), non_resident_data(&[(Some(100), 11)], second.len() as u64)])),
+        (
+            33,
+            record(
+                2,
+                0,
+                &[
+                    file_name(32, 2, "kitten.jpg"),
+                    non_resident_data(&[(Some(100), 11)], second.len() as u64),
+                ],
+            ),
+        ),
         // Still in use: not a lost file.
-        (34, record(1, IN_USE, &[file_name(5, 5, "live.txt"), resident(DATA, b"still here")])),
+        (
+            34,
+            record(
+                1,
+                IN_USE,
+                &[file_name(5, 5, "live.txt"), resident(DATA, b"still here")],
+            ),
+        ),
         // Its folder's record is gone.
-        (35, record(2, 0, &[file_name(77, 1, "orphan.txt"), resident(DATA, b"lost")])),
+        (
+            35,
+            record(
+                2,
+                0,
+                &[file_name(77, 1, "orphan.txt"), resident(DATA, b"lost")],
+            ),
+        ),
     ];
     for (index, bytes) in records.drain(..) {
         let offset = at(4) + index * RECORD;
@@ -207,17 +307,41 @@ fn ntfs_in_an_mbr_partition() {
 
 #[test]
 fn an_image_without_a_filesystem_has_no_volumes() {
-    let mut image = read("test.img");
+    let mut image = read("testdata/photos.img");
     assert!(analyze(&mut image).unwrap().is_empty());
 }
 
 #[test]
 fn timestamps() {
-    let t = Timestamp { year: 2026, month: 11, day: 7, hour: 2, minute: 45 };
+    let t = Timestamp {
+        year: 2026,
+        month: 11,
+        day: 7,
+        hour: 2,
+        minute: 45,
+    };
     assert_eq!(t.to_unix(), 1_794_019_500);
     assert_eq!(Timestamp::from_unix(1_794_019_500), t);
-    assert_eq!(Timestamp::from_unix(951_782_400), Timestamp { year: 2000, month: 2, day: 29, hour: 0, minute: 0 });
-    assert_eq!(Timestamp::from_dos(0x5D67, 0x05A7), Some(Timestamp { year: 2026, month: 11, day: 7, hour: 0, minute: 45 }));
+    assert_eq!(
+        Timestamp::from_unix(951_782_400),
+        Timestamp {
+            year: 2000,
+            month: 2,
+            day: 29,
+            hour: 0,
+            minute: 0
+        }
+    );
+    assert_eq!(
+        Timestamp::from_dos(0x5D67, 0x05A7),
+        Some(Timestamp {
+            year: 2026,
+            month: 11,
+            day: 7,
+            hour: 0,
+            minute: 45
+        })
+    );
     assert_eq!(Timestamp::from_dos(0, 0), None);
 }
 
@@ -225,13 +349,18 @@ fn timestamps() {
 #[test]
 fn damaged_volumes_never_panic() {
     let mut fat32 = std::io::Cursor::new(vec![0u8; 34 << 20]);
-    let options = fatfs::FormatVolumeOptions::new().fat_type(fatfs::FatType::Fat32).bytes_per_cluster(512);
+    let options = fatfs::FormatVolumeOptions::new()
+        .fat_type(fatfs::FatType::Fat32)
+        .bytes_per_cluster(512);
     fatfs::format_volume(&mut fat32, options).unwrap();
     {
         let fs = fatfs::FileSystem::new(&mut fat32, fatfs::FsOptions::new()).unwrap();
         let root = fs.root_dir();
         root.create_dir("DCIM").unwrap();
-        root.create_file("DCIM/IMG_0001.JPG").unwrap().write_all(&photos().0).unwrap();
+        root.create_file("DCIM/IMG_0001.JPG")
+            .unwrap()
+            .write_all(&photos().0)
+            .unwrap();
         root.remove("DCIM/IMG_0001.JPG").unwrap();
     }
     let volumes = [

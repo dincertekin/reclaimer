@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "iphone-backups")
 shutil.rmtree(ROOT, ignore_errors=True)
 
-image = open(os.path.join(HERE, "..", "test.img"), "rb").read()
+image = open(os.path.join(HERE, "photos.img"), "rb").read()
 photo1, photo2 = image[1024:1024 + 94978], image[102400:102400 + 42355]
 pdf = b"%PDF-1.4\n1 0 obj <<>> endobj\ntrailer <<>>\n%%EOF\n"
 modified = 1793990100  # 6 Nov 2026 18:35 UTC
