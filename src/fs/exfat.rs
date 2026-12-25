@@ -45,7 +45,8 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
         .ok_or(io::ErrorKind::UnexpectedEof)?;
     let sector = 1u64 << b[108].min(12);
     let cluster = sector << b[109].min(25 - b[108].min(12));
-    let clusters = le32(&b, 92);
+    // No more clusters than the volume has room for, whatever the header says.
+    let clusters = u64::from(le32(&b, 92)).min(len / cluster) as u32;
     let fat = w
         .bytes(
             volume + le32(&b, 80) as u64 * sector,
@@ -137,6 +138,7 @@ impl Reader<'_, '_> {
     fn load_bitmap(&mut self, root: &[u8]) -> io::Result<()> {
         if let Some(e) = root.as_chunks::<32>().0.iter().find(|e| e[0] == BITMAP) {
             let (first, len) = (le32(e, 20), le64(e, 24));
+            let len = len.min(u64::from(self.clusters).div_ceil(8));
             self.bitmap = self.chain(first, len)?;
             self.bitmap.truncate(len as usize);
         }
@@ -211,6 +213,11 @@ impl Reader<'_, '_> {
         contiguous: bool,
         modified: Option<Modified>,
     ) {
+        // A file larger than its volume has a corrupt record. If its data is
+        // still there, carving finds it.
+        if len.div_ceil(self.cluster) > u64::from(self.clusters) {
+            return;
+        }
         // Fragmented files keep their FAT chain after deletion (only the
         // bitmap is cleared). Contiguous ones never had one.
         let count = len.div_ceil(self.cluster) as u32;

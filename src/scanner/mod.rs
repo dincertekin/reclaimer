@@ -15,7 +15,7 @@ use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::source::{BlockSource, Piece, Window};
+use crate::source::{BlockSource, Piece, Saved, Window};
 use formats::{FORMATS, HEADER_LEN};
 
 /// Progress is reported roughly every this many bytes.
@@ -101,7 +101,7 @@ pub fn looks_like(ext: &str, header: &[u8]) -> Option<bool> {
 }
 
 /// Copies a found file's bytes from the source into `path`.
-pub fn export(src: &mut dyn BlockSource, item: &Found, path: &Path) -> io::Result<()> {
+pub fn export(src: &mut dyn BlockSource, item: &Found, path: &Path) -> io::Result<Saved> {
     crate::source::save(
         src,
         &[Piece::Disk {

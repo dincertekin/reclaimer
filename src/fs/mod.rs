@@ -208,7 +208,10 @@ pub struct Volume {
 pub fn analyze(src: &mut dyn BlockSource) -> io::Result<Vec<Volume>> {
     let mut w = Window::new(src);
     let mut volumes = Vec::new();
+    let size = w.size();
     for (offset, len) in partitions::find(&mut w)? {
+        // A corrupt table can describe volumes larger than the drive.
+        let len = len.min(size.saturating_sub(offset));
         let Some(boot) = w.array::<512>(offset)? else {
             continue;
         };
@@ -269,4 +272,4 @@ fn is_noise(name: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

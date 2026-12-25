@@ -51,7 +51,8 @@ pub(super) fn recover(
 }
 
 /// Saves the deleted files the filesystem still lists, with their names and
-/// folders. Returns where on the source they start.
+/// folders. Returns where on the source they start, so that carving doesn't
+/// report them twice.
 fn recover_named(
     saver: &mut FileSource,
     volumes: &[Volume],
@@ -63,36 +64,47 @@ fn recover_named(
         if reporter.is_cancelled() {
             break;
         }
-        let found = save_named(saver, file, scan_folder).map_err(could_not_save)?;
-        starts.extend(file.start());
+        let Some(found) = save_named(saver, file, scan_folder).map_err(could_not_save)? else {
+            continue;
+        };
+        // A file cut short had a wrong size or position in its record, so
+        // carving should still look for the real one there.
+        if found.size == file.size {
+            starts.extend(file.start());
+        }
         reporter.send(ScanUpdate::Found(found));
     }
     Ok(starts)
 }
 
+/// Saves one file. `None` when its record points to nothing on the source.
 fn save_named(
     saver: &mut FileSource,
     file: &DeletedFile,
     scan_folder: &Path,
-) -> io::Result<FoundFile> {
+) -> io::Result<Option<FoundFile>> {
     let path = output::destination(scan_folder, &file.folder, &file.name)?;
-    source::save(saver, &file.pieces, &path)?;
+    let saved = source::save(saver, &file.pieces, &path)?;
+    if saved.len == 0 {
+        std::fs::remove_file(&path)?; // the empty file just created
+        return Ok(None);
+    }
 
     let extension = extension_of(&file.name);
     let looks_right = output::content_matches_name(&path, &extension)?;
-    Ok(FoundFile {
+    Ok(Some(FoundFile {
         kind: kind_name(&extension),
         category: Category::from_ext(&extension),
         extension,
         offset: file.start(),
-        size: file.size,
+        size: saved.len,
         filename: output::file_name(&path),
         path,
-        complete: file.intact && looks_right,
+        complete: file.intact && saved.complete && looks_right,
         folder: Some(file.folder.clone()),
         modified: file.modified.map(|modified| modified.local()),
         recently_deleted: false,
-    })
+    }))
 }
 
 /// Searches every block for files the filesystem has forgotten, skipping
@@ -123,23 +135,26 @@ fn carve(
         ScanEvent::Found(item) => {
             let filename = format!("recovered_{}.{}", saved + 1, item.kind.ext);
             let path = scan_folder.join(&filename);
-            if let Err(error) = scanner::export(saver, &item, &path) {
-                // Can't save (disk full, permissions): stop rather than keep
-                // reporting files that aren't there.
-                save_error.get_or_insert(error);
-                reporter.cancel.store(true, Ordering::Relaxed);
-                return;
-            }
+            let exported = match scanner::export(saver, &item, &path) {
+                Ok(exported) => exported,
+                Err(error) => {
+                    // Can't save (disk full, permissions): stop rather than
+                    // keep reporting files that aren't there.
+                    save_error.get_or_insert(error);
+                    reporter.cancel.store(true, Ordering::Relaxed);
+                    return;
+                }
+            };
             saved += 1;
             reporter.send(ScanUpdate::Found(FoundFile {
                 kind: item.kind.name.to_string(),
                 category: Category::from_ext(item.kind.ext),
                 extension: item.kind.ext.to_string(),
                 offset: Some(item.offset),
-                size: item.len,
+                size: exported.len,
                 filename,
                 path,
-                complete: item.complete,
+                complete: item.complete && exported.complete,
                 folder: None,
                 modified: None,
                 recently_deleted: false,

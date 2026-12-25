@@ -134,3 +134,6 @@ pub fn run(source: &Source, output_dir: &Path, reporter: &Reporter) -> io::Resul
         Source::Phone(device) => phone::recover(device, output_dir, reporter),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -159,7 +159,7 @@ const NTFS_MODIFIED: i64 = 1_794_019_500;
 
 /// A small NTFS volume in an MBR partition, built by hand: no tool here can
 /// format NTFS.
-fn ntfs_image() -> Vec<u8> {
+pub(crate) fn ntfs_image() -> Vec<u8> {
     use ntfs::build::*;
     const DATA: u32 = 0x80;
     const DIR: u16 = 0x02;

@@ -13,6 +13,7 @@ pub struct Window<'a> {
     size: u64,
     start: u64, // source offset of buf[0]
     buf: Vec<u8>,
+    bad_blocks: Vec<u64>, // source offsets of blocks in buf that couldn't be read
 }
 
 impl<'a> Window<'a> {
@@ -23,6 +24,7 @@ impl<'a> Window<'a> {
             size,
             start: 0,
             buf: Vec::new(),
+            bad_blocks: Vec::new(),
         }
     }
 
@@ -43,6 +45,16 @@ impl<'a> Window<'a> {
         let from = (offset - self.start) as usize;
         let to = ((end - self.start) as usize).min(self.buf.len());
         Ok(&self.buf[from.min(to)..to])
+    }
+
+    /// Could every byte that `bytes` last returned for this range be read? The
+    /// ones that couldn't are zeros.
+    pub fn was_readable(&self, offset: u64, len: u64) -> bool {
+        let block = self.src.block_size();
+        !self
+            .bad_blocks
+            .iter()
+            .any(|&bad| bad < offset.saturating_add(len) && offset < bad + block)
     }
 
     /// Exactly `N` bytes at `offset`, or `None` if the source ends first.
@@ -92,6 +104,7 @@ impl<'a> Window<'a> {
             .max(WINDOW_SIZE)
             .next_multiple_of(block as usize)
             .min(remaining);
+        self.bad_blocks.clear();
         self.buf.resize(want, 0);
         let got = match self.src.read_at(aligned, &mut self.buf) {
             Ok(got) => got,
@@ -104,7 +117,7 @@ impl<'a> Window<'a> {
 
     /// Failing drives have blocks that can't be read. Read block by block
     /// and leave those zeroed, so one bad spot doesn't end the whole scan.
-    /// Only if nothing at all is readable (drive unplugged) is it an error.
+    /// Only if the drive no longer answers at all (unplugged) is it an error.
     fn read_around_bad_blocks(
         &mut self,
         offset: u64,
@@ -113,19 +126,34 @@ impl<'a> Window<'a> {
     ) -> io::Result<usize> {
         let mut readable = false;
         for (i, chunk) in self.buf.chunks_mut(block).enumerate() {
-            match self.src.read_at(offset + (i * block) as u64, chunk) {
+            let at = offset + (i * block) as u64;
+            match self.src.read_at(at, chunk) {
                 Ok(n) => {
                     readable = true;
                     chunk[n..].fill(0);
                 }
-                Err(_) => chunk.fill(0),
+                Err(_) => {
+                    chunk.fill(0);
+                    self.bad_blocks.push(at);
+                }
             }
         }
-        if readable {
+        if readable || self.still_answers() {
             Ok(self.buf.len())
         } else {
             Err(first_error)
         }
+    }
+
+    /// Damage can cover a whole window, so before giving up on the drive, try
+    /// its start, middle and end.
+    fn still_answers(&mut self) -> bool {
+        let block = self.src.block_size();
+        let mut buf = vec![0; block as usize];
+        let last = self.size.saturating_sub(1);
+        [0, last / 2, last]
+            .into_iter()
+            .any(|at| matches!(self.src.read_at(at - at % block, &mut buf), Ok(n) if n > 0))
     }
 }
 
@@ -134,7 +162,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     #[test]
@@ -159,9 +187,9 @@ mod tests {
     }
 
     /// Fails any read that touches `bad`.
-    struct Flaky {
-        data: Vec<u8>,
-        bad: std::ops::Range<u64>,
+    pub struct Flaky {
+        pub data: Vec<u8>,
+        pub bad: std::ops::Range<u64>,
     }
 
     impl BlockSource for Flaky {
@@ -186,6 +214,24 @@ mod tests {
         assert_eq!(w.bytes(1000, 4).unwrap(), &[7, 7, 7, 7]);
         assert_eq!(w.bytes(1024, 4).unwrap(), &[0, 0, 0, 0]);
         assert_eq!(w.bytes(1536, 4).unwrap(), &[7, 7, 7, 7]);
+        assert!(w.was_readable(1020, 4));
+        assert!(!w.was_readable(1020, 5));
+        assert!(!w.was_readable(1535, 4));
+        assert!(w.was_readable(1536, 4));
+    }
+
+    #[test]
+    fn damage_larger_than_the_window_reads_as_zeros() {
+        let window = WINDOW_SIZE as u64;
+        let mut src = Flaky {
+            data: vec![7; WINDOW_SIZE * 3],
+            bad: window..window * 2,
+        };
+        let mut w = Window::new(&mut src);
+        assert_eq!(w.bytes(window, 4).unwrap(), &[0, 0, 0, 0]);
+        assert!(!w.was_readable(window, 4));
+        assert_eq!(w.bytes(window * 2, 4).unwrap(), &[7, 7, 7, 7]);
+        assert!(w.was_readable(window * 2, 4));
     }
 
     #[test]

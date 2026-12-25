@@ -53,7 +53,8 @@ Files already found by name aren't reported twice, and space that belongs to
 files that still exist is skipped, so the results show only what was lost.
 
 Drives are only ever opened **read-only**, and unreadable (bad) sectors are
-skipped instead of stopping the scan. Reclaimer refuses to save recovered
+skipped instead of stopping the scan. A file with bad sectors is saved with
+zeros in their place and marked **Partial**. Reclaimer refuses to save recovered
 files onto the drive being scanned, because that could overwrite the very
 files you want back.
 
