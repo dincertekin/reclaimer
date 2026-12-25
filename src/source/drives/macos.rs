@@ -226,10 +226,13 @@ mod tests {
             .find(|d| !d.removable)
             .expect("no internal disk");
         assert!(internal.size > 0);
-        assert!(
-            internal.encrypted,
-            "this Mac's internal SSD should be detected as encrypted"
-        );
+        // CI runs on virtual Macs, whose disk isn't Apple's encrypted SSD.
+        if std::env::var_os("CI").is_none() {
+            assert!(
+                internal.encrypted,
+                "this Mac's internal SSD should be detected as encrypted"
+            );
+        }
         assert!(
             internal
                 .mount_points
