@@ -9,10 +9,9 @@ for how recovery works.
 
 ## Priorities
 
-This is a learning project. In order: **Rust written correctly and
-idiomatically**, then working features, then speed. When teaching and
-shipping pull in different directions, prefer the clearer code and explain
-the Rust concept involved.
+In order: **the safety of the user's data**, then code any Rust developer can
+follow, then features, then speed. Prefer the clearer code over the cleverer
+or shorter one.
 
 ## Safety of the user's data
 
@@ -28,6 +27,14 @@ These rules matter more than anything else:
 
 ## Rust
 
+- Follow the [Rust Style Guide](https://doc.rust-lang.org/style-guide/):
+  `cargo fmt` with its default settings has the last word, so don't add a
+  `rustfmt.toml` or align code by hand. Break long strings with `\`, because
+  rustfmt skips code it can't fit.
+- Name things in full (`palette`, `format_size`), not `c` or `fmt_size`. Short
+  names are fine in a closure or a few lines of parsing.
+- Import by name. No `use module::*`, except `use super::*` in tests.
+- `recovery/` runs scans and knows nothing about egui; `ui/` only shows them.
 - Treat everything read from a disk, image or phone as **untrusted and
   possibly corrupt**. Parsers must return `Err` or `None` on bad data and
   must not panic: no `unwrap()`, `expect()` or unchecked indexing on values
@@ -46,6 +53,7 @@ These rules matter more than anything else:
 ## Before every commit
 
 ```bash
+cargo fmt
 cargo test
 cargo clippy --all-targets          # must be clean, no warnings
 cargo doc --no-deps                 # no warnings either
@@ -75,7 +83,7 @@ summary is lowercase, short, and has no final period.
 | `chore` | anything else (gitignore, tooling) |
 
 Scopes are the module names: `fs`, `scanner`, `phone`, `source`, `ui`,
-`sqlite`. For example: `feat(scanner): carve WebP images`,
+`sqlite`, `recovery`. For example: `feat(scanner): carve WebP images`,
 `fix(fs): stop on a looping exFAT cluster chain`.
 
 Use `!` and a `BREAKING CHANGE:` footer only for changes that break saved
@@ -87,7 +95,7 @@ settings or command-line use. Commit only when the user asks.
   font, light or dark as the system is, and one blue accent kept for the
   main action, the current filter and the selection. One obvious action per
   screen, plain words instead of jargon. A new button has to earn its place.
-  The design system lives in `src/ui/theme.rs`. Use its palette for both
+  The design system lives in `src/ui/theme/`. Use its palette for both
   appearances, and don't add one-off colours or sizes.
 - In the UI, README and docs, never promise what's impossible. Deleted files
   on iPhone and modern Android internal storage are encrypted and gone, and

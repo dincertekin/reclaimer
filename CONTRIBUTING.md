@@ -22,8 +22,8 @@ personal data.
    project structure and the tests.
 2. Keep changes focused, and add tests for new behaviour. Formats are tested
    against files made by independent tools, not by Reclaimer itself.
-3. Run `cargo test` and `cargo clippy --all-targets`: both should be clean,
-   with no warnings.
+3. Run `cargo fmt`, `cargo test` and `cargo clippy --all-targets`. There should
+   be no warnings; CI checks all three on macOS, Windows and Linux.
 4. Open a pull request describing what changed and why.
 
 The interface follows a few rules: it looks like a native desktop utility,

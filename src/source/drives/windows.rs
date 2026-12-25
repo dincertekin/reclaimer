@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 use windows_sys::Win32::Storage::FileSystem::{
-    BusTypeMmc, BusTypeSd, BusTypeUsb, GetLogicalDrives, GetVolumeInformationW, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+    BusTypeMmc, BusTypeSd, BusTypeUsb, FILE_SHARE_READ, FILE_SHARE_WRITE, GetLogicalDrives,
+    GetVolumeInformationW, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
-    PropertyStandardQuery, StorageDeviceProperty, DISK_GEOMETRY_EX, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,
-    IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY,
+    DISK_GEOMETRY_EX, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, IOCTL_STORAGE_QUERY_PROPERTY,
+    PropertyStandardQuery, STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY,
+    StorageDeviceProperty,
 };
 
 use super::Drive;
@@ -30,8 +31,12 @@ pub fn list() -> io::Result<Vec<Drive>> {
     for number in 0..MAX_DRIVES {
         let path = PathBuf::from(format!(r"\\.\PhysicalDrive{number}"));
         // Access 0 = query only: works without administrator rights.
-        let Ok(handle) = open_handle(&path, 0) else { continue };
-        let Ok((size, _)) = geometry(&handle) else { continue };
+        let Ok(handle) = open_handle(&path, 0) else {
+            continue;
+        };
+        let Ok((size, _)) = geometry(&handle) else {
+            continue;
+        };
         let (model, removable) = describe(&handle).unwrap_or_default();
 
         let mount_points: Vec<PathBuf> = letters
@@ -42,9 +47,23 @@ pub fn list() -> io::Result<Vec<Drive>> {
         let name = mount_points
             .iter()
             .find_map(|m| volume_label(m))
-            .unwrap_or_else(|| if model.is_empty() { format!("Disk {number}") } else { model.clone() });
+            .unwrap_or_else(|| {
+                if model.is_empty() {
+                    format!("Disk {number}")
+                } else {
+                    model.clone()
+                }
+            });
 
-        drives.push(Drive { path, name, model, size, removable, encrypted: false, mount_points });
+        drives.push(Drive {
+            path,
+            name,
+            model,
+            size,
+            removable,
+            encrypted: false,
+            mount_points,
+        });
     }
     Ok(drives)
 }
@@ -54,7 +73,8 @@ pub fn open(path: &Path) -> io::Result<FileSource> {
     let file = open_handle(path, GENERIC_READ).map_err(|e| match e.kind() {
         io::ErrorKind::PermissionDenied => io::Error::new(
             e.kind(),
-            "Reading a drive needs administrator rights. Right-click Reclaimer and choose \"Run as administrator\".",
+            "Reading a drive needs administrator rights. Right-click Reclaimer \
+             and choose \"Run as administrator\".",
         ),
         _ => e,
     })?;
@@ -70,21 +90,38 @@ fn open_handle(path: &Path, access: u32) -> io::Result<File> {
 }
 
 /// Sends an ioctl (with an optional property query) and reads its output into `T`.
-fn query<T>(file: &File, code: u32, input: Option<&STORAGE_PROPERTY_QUERY>, out: &mut T) -> io::Result<()> {
+fn query<T>(
+    file: &File,
+    code: u32,
+    input: Option<&STORAGE_PROPERTY_QUERY>,
+    out: &mut T,
+) -> io::Result<()> {
     let (in_ptr, in_len) = match input {
-        Some(q) => (q as *const STORAGE_PROPERTY_QUERY as *const _, mem::size_of::<STORAGE_PROPERTY_QUERY>() as u32),
+        Some(q) => (
+            q as *const STORAGE_PROPERTY_QUERY as *const _,
+            mem::size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+        ),
         None => (ptr::null(), 0),
     };
     let mut returned = 0u32;
     // SAFETY: the buffers are valid for the sizes given; the call is synchronous.
     let ok = unsafe {
         DeviceIoControl(
-            file.as_raw_handle(), code, in_ptr, in_len,
-            (out as *mut T).cast(), mem::size_of::<T>() as u32,
-            &mut returned, ptr::null_mut(),
+            file.as_raw_handle(),
+            code,
+            in_ptr,
+            in_len,
+            (out as *mut T).cast(),
+            mem::size_of::<T>() as u32,
+            &mut returned,
+            ptr::null_mut(),
         )
     };
-    if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 /// (size in bytes, bytes per sector)
@@ -114,11 +151,20 @@ fn describe(file: &File) -> io::Result<(String, bool)> {
         if start == 0 || start >= bytes.len() {
             return String::new();
         }
-        let end = bytes[start..].iter().position(|&b| b == 0).map_or(bytes.len(), |n| start + n);
-        String::from_utf8_lossy(&bytes[start..end]).trim().to_string()
+        let end = bytes[start..]
+            .iter()
+            .position(|&b| b == 0)
+            .map_or(bytes.len(), |n| start + n);
+        String::from_utf8_lossy(&bytes[start..end])
+            .trim()
+            .to_string()
     };
-    let model = [text(desc.VendorIdOffset), text(desc.ProductIdOffset)].join(" ").trim().to_string();
-    let removable = desc.RemovableMedia || [BusTypeUsb, BusTypeSd, BusTypeMmc].contains(&desc.BusType);
+    let model = [text(desc.VendorIdOffset), text(desc.ProductIdOffset)]
+        .join(" ")
+        .trim()
+        .to_string();
+    let removable =
+        desc.RemovableMedia || [BusTypeUsb, BusTypeSd, BusTypeMmc].contains(&desc.BusType);
     Ok((model, removable))
 }
 
@@ -133,9 +179,18 @@ fn drive_letters() -> Vec<(char, Vec<u32>)> {
         if mask & (1 << i) == 0 {
             continue;
         }
-        let Ok(volume) = open_handle(Path::new(&format!(r"\\.\{letter}:")), 0) else { continue };
+        let Ok(volume) = open_handle(Path::new(&format!(r"\\.\{letter}:")), 0) else {
+            continue;
+        };
         let mut buf = [0u64; 1 + 3 * 16];
-        if query(&volume, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, None, &mut buf).is_err() {
+        if query(
+            &volume,
+            IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+            None,
+            &mut buf,
+        )
+        .is_err()
+        {
             continue;
         }
         let bytes = bytemuck_bytes(&buf);
@@ -149,13 +204,24 @@ fn drive_letters() -> Vec<(char, Vec<u32>)> {
 }
 
 fn volume_label(root: &Path) -> Option<String> {
-    let root: Vec<u16> = root.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
+    let root: Vec<u16> = root
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .chain([0])
+        .collect();
     let mut label = [0u16; 261];
     // SAFETY: `root` is NUL-terminated and `label` is sized as passed.
     let ok = unsafe {
         GetVolumeInformationW(
-            root.as_ptr(), label.as_mut_ptr(), label.len() as u32,
-            ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0,
+            root.as_ptr(),
+            label.as_mut_ptr(),
+            label.len() as u32,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            0,
         )
     };
     let len = label.iter().position(|&c| c == 0).unwrap_or(0);

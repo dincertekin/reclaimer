@@ -34,21 +34,21 @@ pub enum PhoneStatus {
 /// A phone connected by cable.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Phone {
-    pub kind:   PhoneKind,
+    pub kind: PhoneKind,
     /// iPhone UDID, or Android serial number / USB location.
-    pub id:     String,
-    pub name:   String,
+    pub id: String,
+    pub name: String,
     pub status: PhoneStatus,
 }
 
 /// A file on the phone worth copying.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhoneFile {
-    pub name:             String,
+    pub name: String,
     /// Where it lives on the phone, e.g. "/Camera Roll/100APPLE".
-    pub folder:           String,
-    pub size:             u64,
-    pub modified:         Option<Modified>,
+    pub folder: String,
+    pub size: u64,
+    pub modified: Option<Modified>,
     pub recently_deleted: bool,
 }
 
@@ -67,15 +67,23 @@ pub trait Sink {
 /// Phones connected right now. A phone that can't be reached (no Apple
 /// software on Windows, Android in "charging only" mode) is simply absent.
 pub fn connected() -> Vec<Phone> {
-    let mut phones = runtime().map(|rt| rt.block_on(iphone_usb::list())).unwrap_or_default();
+    let mut phones = runtime()
+        .map(|rt| rt.block_on(iphone_usb::list()))
+        .unwrap_or_default();
     phones.extend(android::list());
     phones
 }
 
 /// A plain-text report of what Reclaimer can see: `Reclaimer --diagnose`.
 pub fn diagnose() -> String {
-    let iphone = runtime().map(|rt| rt.block_on(iphone_usb::diagnose())).unwrap_or_else(|e| e.to_string());
-    format!("{iphone}\n{}\nPhones shown on the Choose screen: {:?}", android::diagnose(), connected())
+    let iphone = runtime()
+        .map(|rt| rt.block_on(iphone_usb::diagnose()))
+        .unwrap_or_else(|e| e.to_string());
+    format!(
+        "{iphone}\n{}\nPhones shown on the Choose screen: {:?}",
+        android::diagnose(),
+        connected()
+    )
 }
 
 /// Copies the phone's photos, videos and documents through `sink`.
@@ -90,5 +98,7 @@ pub fn recover(phone: &Phone, sink: &mut dyn Sink) -> io::Result<()> {
 /// Both phone libraries are async; a small single-threaded runtime is all
 /// they need.
 fn runtime() -> io::Result<tokio::runtime::Runtime> {
-    tokio::runtime::Builder::new_current_thread().enable_all().build()
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
 }

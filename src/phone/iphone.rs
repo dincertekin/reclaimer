@@ -18,10 +18,10 @@ use crate::sqlite::{Database, Table};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Backup {
-    pub path:      PathBuf,
-    pub device:    String,
-    pub model:     String,
-    pub date:      Option<Modified>,
+    pub path: PathBuf,
+    pub device: String,
+    pub model: String,
+    pub date: Option<Modified>,
     /// Encrypted backups need their password, which we can't ask for yet.
     pub encrypted: bool,
 }
@@ -30,24 +30,32 @@ pub struct Backup {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BackupFile {
     /// Where the backup keeps it.
-    pub stored:           PathBuf,
-    pub name:             String,
+    pub stored: PathBuf,
+    pub name: String,
     /// Where it lives conceptually: "/Camera Roll/100APPLE", "/Messages", ...
-    pub folder:           String,
-    pub size:             u64,
-    pub modified:         Option<Modified>,
+    pub folder: String,
+    pub size: u64,
+    pub modified: Option<Modified>,
     pub recently_deleted: bool,
 }
 
 /// Where each platform's backup software keeps backups.
 pub fn backup_folders() -> Vec<PathBuf> {
-    let Some(home) = std::env::home_dir() else { return Vec::new() };
+    let Some(home) = std::env::home_dir() else {
+        return Vec::new();
+    };
     if cfg!(target_os = "macos") {
         vec![home.join("Library/Application Support/MobileSync/Backup")]
     } else if cfg!(windows) {
-        let mut folders = vec![home.join("Apple").join("MobileSync").join("Backup")]; // Microsoft Store version
+        // Where the Microsoft Store version keeps them.
+        let mut folders = vec![home.join("Apple").join("MobileSync").join("Backup")];
         if let Some(appdata) = std::env::var_os("APPDATA") {
-            folders.push(PathBuf::from(appdata).join("Apple Computer").join("MobileSync").join("Backup"));
+            folders.push(
+                PathBuf::from(appdata)
+                    .join("Apple Computer")
+                    .join("MobileSync")
+                    .join("Backup"),
+            );
         }
         folders
     } else {
@@ -72,19 +80,35 @@ pub fn find_backups(folders: &[PathBuf]) -> io::Result<Vec<Backup>> {
 }
 
 fn read_backup(dir: &Path) -> Option<Backup> {
-    let info = Plist::from_file(dir.join("Info.plist")).ok()?.into_dictionary()?;
-    let manifest = Plist::from_file(dir.join("Manifest.plist")).ok().and_then(Plist::into_dictionary);
-    let text = |d: &Dictionary, key: &str| d.get(key).and_then(Plist::as_string).map(str::to_string);
-    let date = info.get("Last Backup Date").and_then(Plist::as_date).and_then(|d| {
-        let since = std::time::SystemTime::from(d).duration_since(std::time::UNIX_EPOCH).ok()?;
-        Some(Modified::Utc(since.as_secs() as i64))
-    });
+    let info = Plist::from_file(dir.join("Info.plist"))
+        .ok()?
+        .into_dictionary()?;
+    let manifest = Plist::from_file(dir.join("Manifest.plist"))
+        .ok()
+        .and_then(Plist::into_dictionary);
+    let text =
+        |d: &Dictionary, key: &str| d.get(key).and_then(Plist::as_string).map(str::to_string);
+    let date = info
+        .get("Last Backup Date")
+        .and_then(Plist::as_date)
+        .and_then(|d| {
+            let since = std::time::SystemTime::from(d)
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?;
+            Some(Modified::Utc(since.as_secs() as i64))
+        });
     Some(Backup {
-        path:      dir.to_path_buf(),
-        device:    text(&info, "Device Name").or_else(|| text(&info, "Display Name")).unwrap_or_else(|| "iPhone".into()),
-        model:     text(&info, "Product Name").unwrap_or_default(),
+        path: dir.to_path_buf(),
+        device: text(&info, "Device Name")
+            .or_else(|| text(&info, "Display Name"))
+            .unwrap_or_else(|| "iPhone".into()),
+        model: text(&info, "Product Name").unwrap_or_default(),
         date,
-        encrypted: manifest.as_ref().and_then(|m| m.get("IsEncrypted")).and_then(Plist::as_boolean).unwrap_or(false),
+        encrypted: manifest
+            .as_ref()
+            .and_then(|m| m.get("IsEncrypted"))
+            .and_then(Plist::as_boolean)
+            .unwrap_or(false),
     })
 }
 
@@ -92,7 +116,11 @@ fn read_backup(dir: &Path) -> Option<Backup> {
 const KINDS: &[(&str, &str, &str)] = &[
     ("CameraRollDomain", "Media/DCIM/", "/Camera Roll"),
     ("MediaDomain", "Library/SMS/Attachments/", "/Messages"),
-    ("AppDomainGroup-group.net.whatsapp.WhatsApp.shared", "Message/Media/", "/WhatsApp"),
+    (
+        "AppDomainGroup-group.net.whatsapp.WhatsApp.shared",
+        "Message/Media/",
+        "/WhatsApp",
+    ),
 ];
 const PHOTOS_LIBRARY: &str = "Media/PhotoData/Photos.sqlite";
 const MESSAGES_DB: &str = "Library/SMS/sms.db";
@@ -100,12 +128,12 @@ const MESSAGES_DB: &str = "Library/SMS/sms.db";
 /// The backup's file list: Manifest.db's Files table.
 struct Manifest<'a> {
     backup: &'a Backup,
-    table:  Table,
-    id:     usize,
+    table: Table,
+    id: usize,
     domain: usize,
-    path:   usize,
-    flags:  usize,
-    meta:   usize,
+    path: usize,
+    flags: usize,
+    meta: usize,
 }
 
 impl<'a> Manifest<'a> {
@@ -113,23 +141,48 @@ impl<'a> Manifest<'a> {
         if backup.encrypted {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                format!("The backup of {} is encrypted. Reading encrypted backups isn\u{2019}t supported yet.", backup.device),
+                format!(
+                    "The backup of {} is encrypted. Reading encrypted backups \
+                     isn\u{2019}t supported yet.",
+                    backup.device
+                ),
             ));
         }
-        let table = Database::open(std::fs::read(backup.path.join("Manifest.db"))?)?.table("Files")?;
+        let table =
+            Database::open(std::fs::read(backup.path.join("Manifest.db"))?)?.table("Files")?;
         let [id, domain, path, flags, meta] = ["fileID", "domain", "relativePath", "flags", "file"]
-            .map(|c| table.column(c).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("Manifest.db has no {c} column"))));
-        Ok(Self { backup, table, id: id?, domain: domain?, path: path?, flags: flags?, meta: meta? })
+            .map(|c| {
+                table.column(c).ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("Manifest.db has no {c} column"),
+                    )
+                })
+            });
+        Ok(Self {
+            backup,
+            table,
+            id: id?,
+            domain: domain?,
+            path: path?,
+            flags: flags?,
+            meta: meta?,
+        })
     }
 
     /// Where the backup stores a file, by its SHA-1 name.
     fn stored(&self, file_id: &str) -> PathBuf {
-        self.backup.path.join(file_id.get(..2).unwrap_or("")).join(file_id)
+        self.backup
+            .path
+            .join(file_id.get(..2).unwrap_or(""))
+            .join(file_id)
     }
 
     /// The contents of the file at `path` in `domain`, if the backup has it.
     fn read(&self, domain: &str, path: &str) -> Option<Vec<u8>> {
-        let row = self.table.rows.iter().find(|r| r[self.domain].as_text() == Some(domain) && r[self.path].as_text() == Some(path))?;
+        let row = self.table.rows.iter().find(|r| {
+            r[self.domain].as_text() == Some(domain) && r[self.path].as_text() == Some(path)
+        })?;
         std::fs::read(self.stored(row[self.id].as_text()?)).ok()
     }
 }
@@ -137,19 +190,39 @@ impl<'a> Manifest<'a> {
 /// The photos, videos and attachments in a backup.
 pub fn files(backup: &Backup) -> io::Result<Vec<BackupFile>> {
     let manifest = Manifest::open(backup)?;
-    let (id, domain, path, flags, meta) = (manifest.id, manifest.domain, manifest.path, manifest.flags, manifest.meta);
+    let (id, domain, path, flags, meta) = (
+        manifest.id,
+        manifest.domain,
+        manifest.path,
+        manifest.flags,
+        manifest.meta,
+    );
 
     // Which Camera Roll files are in Recently Deleted.
     let wal = manifest.read("CameraRollDomain", &format!("{PHOTOS_LIBRARY}-wal"));
-    let trashed = manifest.read("CameraRollDomain", PHOTOS_LIBRARY).map(|db| recently_deleted_in(db, wal.as_deref())).unwrap_or_default();
+    let trashed = manifest
+        .read("CameraRollDomain", PHOTOS_LIBRARY)
+        .map(|db| recently_deleted_in(db, wal.as_deref()))
+        .unwrap_or_default();
 
     let mut files = Vec::new();
     for row in &manifest.table.rows {
-        let (Some(file_id), Some(row_domain), Some(row_path)) = (row[id].as_text(), row[domain].as_text(), row[path].as_text()) else { continue };
+        let (Some(file_id), Some(row_domain), Some(row_path)) = (
+            row[id].as_text(),
+            row[domain].as_text(),
+            row[path].as_text(),
+        ) else {
+            continue;
+        };
         if row[flags].as_int() != Some(1) {
             continue; // folders and links
         }
-        let Some(&(_, prefix, folder)) = KINDS.iter().find(|(d, p, _)| *d == row_domain && row_path.starts_with(p)) else { continue };
+        let Some(&(_, prefix, folder)) = KINDS
+            .iter()
+            .find(|(d, p, _)| *d == row_domain && row_path.starts_with(p))
+        else {
+            continue;
+        };
         let name = row_path.rsplit('/').next().unwrap_or(row_path).to_string();
         if name.starts_with('.') {
             continue;
@@ -157,16 +230,25 @@ pub fn files(backup: &Backup) -> io::Result<Vec<BackupFile>> {
         // Camera Roll keeps its subfolders (100APPLE, ...); attachments are flattened.
         let folder = match row_domain {
             "CameraRollDomain" => {
-                let inside = row_path[prefix.len()..].rsplit_once('/').map_or("", |(dir, _)| dir);
-                if inside.is_empty() { folder.to_string() } else { format!("{folder}/{inside}") }
+                let inside = row_path[prefix.len()..]
+                    .rsplit_once('/')
+                    .map_or("", |(dir, _)| dir);
+                if inside.is_empty() {
+                    folder.to_string()
+                } else {
+                    format!("{folder}/{inside}")
+                }
             }
             _ => folder.to_string(),
         };
         let file = manifest.stored(file_id);
         let (size, modified) = row[meta].as_blob().map(file_metadata).unwrap_or_default();
-        let size = size.or_else(|| std::fs::metadata(&file).ok().map(|m| m.len())).unwrap_or(0);
+        let size = size
+            .or_else(|| std::fs::metadata(&file).ok().map(|m| m.len()))
+            .unwrap_or(0);
         files.push(BackupFile {
-            recently_deleted: row_domain == "CameraRollDomain" && trashed.contains(row_path.trim_start_matches("Media/")),
+            recently_deleted: row_domain == "CameraRollDomain"
+                && trashed.contains(row_path.trim_start_matches("Media/")),
             stored: file,
             name,
             folder,
@@ -181,7 +263,9 @@ pub fn files(backup: &Backup) -> io::Result<Vec<BackupFile>> {
 /// A backup without one has none.
 pub fn deleted_messages(backup: &Backup) -> io::Result<Vec<Message>> {
     let manifest = Manifest::open(backup)?;
-    let Some(db) = manifest.read("HomeDomain", MESSAGES_DB) else { return Ok(Vec::new()) };
+    let Some(db) = manifest.read("HomeDomain", MESSAGES_DB) else {
+        return Ok(Vec::new());
+    };
     let wal = manifest.read("HomeDomain", &format!("{MESSAGES_DB}-wal"));
     messages::deleted_messages(db, wal.as_deref())
 }
@@ -192,10 +276,26 @@ fn file_metadata(blob: &[u8]) -> (Option<u64>, Option<Modified>) {
     let record = Plist::from_reader(io::Cursor::new(blob))
         .ok()
         .and_then(Plist::into_dictionary)
-        .and_then(|d| d.get("$objects").and_then(Plist::as_array).and_then(|o| o.get(1)).and_then(Plist::as_dictionary).cloned());
-    let Some(record) = record else { return (None, None) };
-    let number = |key: &str| record.get(key).and_then(|v| v.as_unsigned_integer().or_else(|| v.as_signed_integer().map(|n| n as u64)));
-    (number("Size"), number("LastModified").map(|t| Modified::Utc(t as i64)))
+        .and_then(|d| {
+            d.get("$objects")
+                .and_then(Plist::as_array)
+                .and_then(|o| o.get(1))
+                .and_then(Plist::as_dictionary)
+                .cloned()
+        });
+    let Some(record) = record else {
+        return (None, None);
+    };
+    let number = |key: &str| {
+        record.get(key).and_then(|v| {
+            v.as_unsigned_integer()
+                .or_else(|| v.as_signed_integer().map(|n| n as u64))
+        })
+    };
+    (
+        number("Size"),
+        number("LastModified").map(|t| Modified::Utc(t as i64)),
+    )
 }
 
 /// Paths ("DCIM/100APPLE/IMG_0002.JPG") of photos in Recently Deleted,
@@ -204,13 +304,23 @@ pub(crate) fn recently_deleted_in(photos_library: Vec<u8>, wal: Option<&[u8]>) -
     let table = Database::open_with_wal(photos_library, wal)
         .ok()
         // The table was called ZGENERICASSET before iOS 14.
-        .and_then(|db| db.table("ZASSET").or_else(|_| db.table("ZGENERICASSET")).ok());
-    let Some(table) = table else { return HashSet::new() };
+        .and_then(|db| {
+            db.table("ZASSET")
+                .or_else(|_| db.table("ZGENERICASSET"))
+                .ok()
+        });
+    let Some(table) = table else {
+        return HashSet::new();
+    };
     trashed_paths(&table)
 }
 
 fn trashed_paths(table: &Table) -> HashSet<String> {
-    let (Some(state), Some(dir), Some(name)) = (table.column("ZTRASHEDSTATE"), table.column("ZDIRECTORY"), table.column("ZFILENAME")) else {
+    let (Some(state), Some(dir), Some(name)) = (
+        table.column("ZTRASHEDSTATE"),
+        table.column("ZDIRECTORY"),
+        table.column("ZFILENAME"),
+    ) else {
         return HashSet::new();
     };
     table
@@ -226,14 +336,21 @@ mod tests {
     use super::*;
 
     fn fixtures() -> PathBuf {
-        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/iphone-backups"))
+        PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/iphone-backups"
+        ))
     }
 
     #[test]
     fn finds_backups_and_notes_encrypted_ones() {
         let backups = find_backups(&[fixtures(), fixtures().join("missing")]).unwrap();
         assert_eq!(backups.len(), 2);
-        assert!(backups.iter().all(|b| b.device == "Test iPhone" && b.model == "iPhone 15"));
+        assert!(
+            backups
+                .iter()
+                .all(|b| b.device == "Test iPhone" && b.model == "iPhone 15")
+        );
         assert_eq!(backups.iter().filter(|b| b.encrypted).count(), 1);
         let date = backups[0].date.unwrap();
         assert_eq!(date, Modified::Utc(1_793_736_900)); // 3 Nov 2026 20:15 UTC
@@ -244,14 +361,31 @@ mod tests {
         let backup = read_backup(&fixtures().join("00008110-000A1B2C3D4E5F6A")).unwrap();
         let mut files = files(&backup).unwrap();
         files.sort_by(|a, b| (&a.folder, &a.name).cmp(&(&b.folder, &b.name)));
-        let summary: Vec<_> = files.iter().map(|f| (f.folder.as_str(), f.name.as_str(), f.size, f.recently_deleted)).collect();
-        assert_eq!(summary, [
-            ("/Camera Roll/100APPLE", "IMG_0001.JPG", 94_978, false),
-            ("/Camera Roll/100APPLE", "IMG_0002.JPG", 42_355, true),
-            ("/Messages", "Menu.pdf", 48, false),
-            ("/WhatsApp", "9f8e2d1c.jpg", 42_355, false),
-        ]);
-        assert!(files.iter().all(|f| f.stored.exists() && f.modified == Some(Modified::Utc(1_793_990_100))));
+        let summary: Vec<_> = files
+            .iter()
+            .map(|f| {
+                (
+                    f.folder.as_str(),
+                    f.name.as_str(),
+                    f.size,
+                    f.recently_deleted,
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("/Camera Roll/100APPLE", "IMG_0001.JPG", 94_978, false),
+                ("/Camera Roll/100APPLE", "IMG_0002.JPG", 42_355, true),
+                ("/Messages", "Menu.pdf", 48, false),
+                ("/WhatsApp", "9f8e2d1c.jpg", 42_355, false),
+            ]
+        );
+        assert!(
+            files
+                .iter()
+                .all(|f| f.stored.exists() && f.modified == Some(Modified::Utc(1_793_990_100)))
+        );
     }
 
     #[test]
@@ -260,21 +394,34 @@ mod tests {
         let found = deleted_messages(&backup).unwrap();
         let summary: Vec<_> = found
             .iter()
-            .map(|m| (m.text.as_str(), m.contact.as_deref().unwrap(), m.from_me, m.recently_deleted))
+            .map(|m| {
+                (
+                    m.text.as_str(),
+                    m.contact.as_deref().unwrap(),
+                    m.from_me,
+                    m.recently_deleted,
+                )
+            })
             .collect();
-        assert_eq!(summary, [
-            ("The door code is 4512", "+447700900123", false, false),
-            ("Happy birthday! 🎂", "friend@example.com", false, false), // from attributedBody
-            ("Running late, sorry", "+447700900123", true, false),
-            ("Call me when you can", "friend@example.com", false, true),
-        ]);
+        assert_eq!(
+            summary,
+            [
+                ("The door code is 4512", "+447700900123", false, false),
+                ("Happy birthday! 🎂", "friend@example.com", false, false), // from attributedBody
+                ("Running late, sorry", "+447700900123", true, false),
+                ("Call me when you can", "friend@example.com", false, true),
+            ]
+        );
         assert_eq!(found[0].sent, Some(Modified::Utc(1_793_900_120)));
 
         let text = messages::document("Test iPhone", &found);
         assert!(text.contains("── +447700900123 ──"));
         assert!(text.contains("Me\n    Running late, sorry"));
         assert!(text.contains("friend@example.com (Recently Deleted)\n    Call me when you can"));
-        assert!(!text.contains("dinner"), "messages still in the conversation are not listed");
+        assert!(
+            !text.contains("dinner"),
+            "messages still in the conversation are not listed"
+        );
     }
 
     #[test]

@@ -17,6 +17,11 @@ default = ["tls-ring"]
 tls-ring       = ["idevice/ring"]
 tls-rustcrypto = ["idevice/rustcrypto"]
 
+[profile.dev.package."*"]
+# Dependencies are rarely stepped through, and their debug info takes up most
+# of target/. Reclaimer's own code keeps its debug info.
+debug = false
+
 [profile.release]
 # Small, fast binary: whole-program optimisation, no debug symbols.
 lto = "thin"

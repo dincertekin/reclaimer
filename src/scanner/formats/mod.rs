@@ -7,8 +7,8 @@
 //! To add a format: write a module with those two functions and add one line
 //! to `FORMATS`.
 
-use std::io;
 use crate::source::Window;
+use std::io;
 
 mod gif;
 mod isobmff;
@@ -22,27 +22,35 @@ mod zip;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kind {
     pub name: &'static str,
-    pub ext:  &'static str,
+    pub ext: &'static str,
 }
 
 /// Result of a successful carve.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Carved {
-    pub len:      u64,
+    pub len: u64,
     /// False when the end of the file was never reached (truncated or
     /// fragmented). The bytes are still worth saving — a partial photo
     /// often opens fine.
     pub complete: bool,
-    pub kind:     Kind,
+    pub kind: Kind,
 }
 
 impl Carved {
     fn complete(len: u64, kind: Kind) -> Self {
-        Self { len, complete: true, kind }
+        Self {
+            len,
+            complete: true,
+            kind,
+        }
     }
 
     fn partial(len: u64, kind: Kind) -> Self {
-        Self { len, complete: false, kind }
+        Self {
+            len,
+            complete: false,
+            kind,
+        }
     }
 }
 
@@ -52,9 +60,9 @@ impl Carved {
 pub type CarveFn = fn(&mut Window, u64, u64) -> io::Result<Option<Carved>>;
 
 pub struct Format {
-    pub matches:    fn(&[u8]) -> bool,
-    pub carve:      CarveFn,
-    pub max_size:   u64,
+    pub matches: fn(&[u8]) -> bool,
+    pub carve: CarveFn,
+    pub max_size: u64,
     /// File extensions whose contents start like this format.
     pub extensions: &'static [&'static str],
 }
@@ -66,19 +74,62 @@ const MB: u64 = 1 << 20;
 const GB: u64 = 1 << 30;
 
 pub const FORMATS: &[Format] = &[
-    Format { matches: jpeg::matches,    carve: jpeg::carve,    max_size: 64 * MB,  extensions: &["jpg", "jpeg"] },
-    Format { matches: png::matches,     carve: png::carve,     max_size: 64 * MB,  extensions: &["png"] },
-    Format { matches: gif::matches,     carve: gif::carve,     max_size: 32 * MB,  extensions: &["gif"] },
-    Format { matches: isobmff::matches, carve: isobmff::carve, max_size: 8 * GB,   extensions: &["mp4", "mov", "m4v", "m4a", "heic", "heif", "avif", "3gp"] },
-    Format { matches: pdf::matches,     carve: pdf::carve,     max_size: 256 * MB, extensions: &["pdf"] },
-    Format { matches: zip::matches,     carve: zip::carve,     max_size: GB,       extensions: &["zip", "docx", "xlsx", "pptx", "odt", "epub"] },
-    Format { matches: sqlite::matches,  carve: sqlite::carve,  max_size: 4 * GB,   extensions: &["sqlite", "sqlite3", "db"] },
+    Format {
+        matches: jpeg::matches,
+        carve: jpeg::carve,
+        max_size: 64 * MB,
+        extensions: &["jpg", "jpeg"],
+    },
+    Format {
+        matches: png::matches,
+        carve: png::carve,
+        max_size: 64 * MB,
+        extensions: &["png"],
+    },
+    Format {
+        matches: gif::matches,
+        carve: gif::carve,
+        max_size: 32 * MB,
+        extensions: &["gif"],
+    },
+    Format {
+        matches: isobmff::matches,
+        carve: isobmff::carve,
+        max_size: 8 * GB,
+        extensions: &["mp4", "mov", "m4v", "m4a", "heic", "heif", "avif", "3gp"],
+    },
+    Format {
+        matches: pdf::matches,
+        carve: pdf::carve,
+        max_size: 256 * MB,
+        extensions: &["pdf"],
+    },
+    Format {
+        matches: zip::matches,
+        carve: zip::carve,
+        max_size: GB,
+        extensions: &["zip", "docx", "xlsx", "pptx", "odt", "epub"],
+    },
+    Format {
+        matches: sqlite::matches,
+        carve: sqlite::carve,
+        max_size: 4 * GB,
+        extensions: &["sqlite", "sqlite3", "db"],
+    },
 ];
 
-fn be16(b: &[u8]) -> u16 { u16::from_be_bytes([b[0], b[1]]) }
-fn be32(b: &[u8]) -> u32 { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) }
-fn le16(b: &[u8]) -> u16 { u16::from_le_bytes([b[0], b[1]]) }
-fn le32(b: &[u8]) -> u32 { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) }
+fn be16(b: &[u8]) -> u16 {
+    u16::from_be_bytes([b[0], b[1]])
+}
+fn be32(b: &[u8]) -> u32 {
+    u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+}
+fn le16(b: &[u8]) -> u16 {
+    u16::from_le_bytes([b[0], b[1]])
+}
+fn le32(b: &[u8]) -> u32 {
+    u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+}
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)

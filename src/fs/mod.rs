@@ -11,21 +11,21 @@ mod fat;
 mod ntfs;
 mod partitions;
 
-use std::io;
 use crate::source::{BlockSource, Piece, Window};
+use std::io;
 
 /// A deleted file, as its filesystem remembers it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeletedFile {
-    pub name:     String,
+    pub name: String,
     /// Folder it was in, e.g. "/DCIM/100CANON"; "/" for the top level.
-    pub folder:   String,
-    pub size:     u64,
-    pub pieces:   Vec<Piece>,
+    pub folder: String,
+    pub size: u64,
+    pub pieces: Vec<Piece>,
     pub modified: Option<Modified>,
     /// False when some of its space has since been given to other files, so
     /// the contents may be partly overwritten.
-    pub intact:   bool,
+    pub intact: bool,
 }
 
 impl DeletedFile {
@@ -59,10 +59,10 @@ impl Modified {
 // Field order matters: the derived ordering compares year first, then month...
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Timestamp {
-    pub year:   u16,
-    pub month:  u8,
-    pub day:    u8,
-    pub hour:   u8,
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
     pub minute: u8,
 }
 
@@ -70,13 +70,14 @@ impl Timestamp {
     /// FAT and exFAT pack dates as days/months/years-since-1980 bit fields.
     fn from_dos(date: u16, time: u16) -> Option<Self> {
         let t = Timestamp {
-            year:   1980 + (date >> 9),
-            month:  ((date >> 5) & 0x0F) as u8,
-            day:    (date & 0x1F) as u8,
-            hour:   (time >> 11) as u8,
+            year: 1980 + (date >> 9),
+            month: ((date >> 5) & 0x0F) as u8,
+            day: (date & 0x1F) as u8,
+            hour: (time >> 11) as u8,
             minute: ((time >> 5) & 0x3F) as u8,
         };
-        ((1..=12).contains(&t.month) && (1..=31).contains(&t.day) && t.hour < 24 && t.minute < 60).then_some(t)
+        ((1..=12).contains(&t.month) && (1..=31).contains(&t.day) && t.hour < 24 && t.minute < 60)
+            .then_some(t)
     }
 
     /// NTFS counts 100-nanosecond ticks since 1601 (UTC).
@@ -96,7 +97,13 @@ impl Timestamp {
         let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
         let month = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
         let year = (yoe + era * 400 + i64::from(month <= 2)) as u16;
-        Timestamp { year, month, day, hour: (secs / 3600) as u8, minute: (secs / 60 % 60) as u8 }
+        Timestamp {
+            year,
+            month,
+            day,
+            hour: (secs / 3600) as u8,
+            minute: (secs / 60 % 60) as u8,
+        }
     }
 
     /// Seconds since 1970, reading this as a UTC time.
@@ -121,7 +128,11 @@ pub fn local_utc_offset() -> i64 {
         unsafe {
             let now = libc::time(std::ptr::null_mut());
             let mut tm: libc::tm = std::mem::zeroed();
-            if libc::localtime_r(&now, &mut tm).is_null() { 0 } else { tm.tm_gmtoff as i64 }
+            if libc::localtime_r(&now, &mut tm).is_null() {
+                0
+            } else {
+                tm.tm_gmtoff as i64
+            }
         }
     }
     #[cfg(windows)]
@@ -130,7 +141,11 @@ pub fn local_utc_offset() -> i64 {
         // SAFETY: fills the struct we pass; all-zero is a valid starting value.
         let mut tz: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
         let mode = unsafe { GetTimeZoneInformation(&mut tz) };
-        let daylight = if mode == 2 { tz.DaylightBias } else { tz.StandardBias };
+        let daylight = if mode == 2 {
+            tz.DaylightBias
+        } else {
+            tz.StandardBias
+        };
         -((tz.Bias + daylight) as i64) * 60 // Bias is minutes to add to local time to get UTC
     }
     #[cfg(not(any(unix, windows)))]
@@ -141,15 +156,20 @@ pub fn local_utc_offset() -> i64 {
 /// a photo found there is one the user still has, not one they lost.
 #[derive(Clone, Debug)]
 pub struct Allocation {
-    volume:  std::ops::Range<u64>,
-    data:    u64,      // where cluster numbering starts (metadata before it)
+    volume: std::ops::Range<u64>,
+    data: u64, // where cluster numbering starts (metadata before it)
     cluster: u64,
-    used:    Vec<u64>, // one bit per cluster
+    used: Vec<u64>, // one bit per cluster
 }
 
 impl Allocation {
     fn new(volume: std::ops::Range<u64>, data: u64, cluster: u64, count: usize) -> Self {
-        Self { volume, data, cluster, used: vec![0; count.div_ceil(64)] }
+        Self {
+            volume,
+            data,
+            cluster,
+            used: vec![0; count.div_ceil(64)],
+        }
     }
 
     fn mark(&mut self, index: usize) {
@@ -159,7 +179,9 @@ impl Allocation {
     }
 
     fn is_used(&self, index: usize) -> bool {
-        self.used.get(index / 64).is_some_and(|w| w & (1 << (index % 64)) != 0)
+        self.used
+            .get(index / 64)
+            .is_some_and(|w| w & (1 << (index % 64)) != 0)
     }
 
     /// Is this byte of the source part of a file that still exists?
@@ -177,7 +199,7 @@ impl Allocation {
 pub struct Volume {
     #[allow(dead_code)] // read by tests; handy when debugging a drive
     pub filesystem: &'static str,
-    pub files:      Vec<DeletedFile>,
+    pub files: Vec<DeletedFile>,
     pub allocation: Option<Allocation>,
 }
 
@@ -186,8 +208,13 @@ pub struct Volume {
 pub fn analyze(src: &mut dyn BlockSource) -> io::Result<Vec<Volume>> {
     let mut w = Window::new(src);
     let mut volumes = Vec::new();
+    let size = w.size();
     for (offset, len) in partitions::find(&mut w)? {
-        let Some(boot) = w.array::<512>(offset)? else { continue };
+        // A corrupt table can describe volumes larger than the drive.
+        let len = len.min(size.saturating_sub(offset));
+        let Some(boot) = w.array::<512>(offset)? else {
+            continue;
+        };
         let result = if fat::detect(&boot) {
             fat::read(&mut w, offset, len)
         } else if exfat::detect(&boot) {
@@ -209,9 +236,15 @@ fn is_boot_sector(sector: &[u8; 512]) -> bool {
     fat::detect(sector) || exfat::detect(sector) || ntfs::detect(sector)
 }
 
-fn le16(b: &[u8], at: usize) -> u16 { u16::from_le_bytes([b[at], b[at + 1]]) }
-fn le32(b: &[u8], at: usize) -> u32 { u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) }
-fn le64(b: &[u8], at: usize) -> u64 { u64::from_le_bytes(b[at..at + 8].try_into().unwrap()) }
+fn le16(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([b[at], b[at + 1]])
+}
+fn le32(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+fn le64(b: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(b[at..at + 8].try_into().unwrap())
+}
 
 /// UTF-16LE text, ending at the first NUL (or 0xFFFF padding).
 fn utf16(bytes: &[u8]) -> String {
@@ -226,7 +259,11 @@ fn utf16(bytes: &[u8]) -> String {
 }
 
 fn join(folder: &str, name: &str) -> String {
-    if folder == "/" { format!("/{name}") } else { format!("{folder}/{name}") }
+    if folder == "/" {
+        format!("/{name}")
+    } else {
+        format!("{folder}/{name}")
+    }
 }
 
 /// macOS metadata twins ("._photo.jpg") are not files anyone wants back.
@@ -235,4 +272,4 @@ fn is_noise(name: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

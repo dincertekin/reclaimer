@@ -10,6 +10,11 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 
 mod deleted;
+mod record;
+mod schema;
+
+use record::{be32, record, varint};
+use schema::{column_names, rowid_alias};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -22,44 +27,58 @@ pub enum Value {
 
 impl Value {
     pub fn as_int(&self) -> Option<i64> {
-        match self { Value::Int(n) => Some(*n), _ => None }
+        match self {
+            Value::Int(n) => Some(*n),
+            _ => None,
+        }
     }
 
     pub fn as_text(&self) -> Option<&str> {
-        match self { Value::Text(s) => Some(s), _ => None }
+        match self {
+            Value::Text(s) => Some(s),
+            _ => None,
+        }
     }
 
     pub fn as_blob(&self) -> Option<&[u8]> {
-        match self { Value::Blob(b) => Some(b), _ => None }
+        match self {
+            Value::Blob(b) => Some(b),
+            _ => None,
+        }
     }
 }
 
 /// A table's rows, with its column names to look values up by.
 pub struct Table {
     pub columns: Vec<String>,
-    pub rows:    Vec<Vec<Value>>,
+    pub rows: Vec<Vec<Value>>,
 }
 
 impl Table {
     pub fn column(&self, name: &str) -> Option<usize> {
-        self.columns.iter().position(|c| c.eq_ignore_ascii_case(name))
+        self.columns
+            .iter()
+            .position(|c| c.eq_ignore_ascii_case(name))
     }
 }
 
 pub struct Database {
-    bytes:     Vec<u8>,
+    bytes: Vec<u8>,
     page_size: usize,
-    usable:    usize, // page size minus space reserved at the end of each page
+    usable: usize, // page size minus space reserved at the end of each page
     /// Newer versions of pages, from the write-ahead log.
-    overlay:   HashMap<u32, Vec<u8>>,
+    overlay: HashMap<u32, Vec<u8>>,
     /// The whole log, kept because its older frames can hold deleted rows.
-    wal:       Vec<u8>,
+    wal: Vec<u8>,
 }
 
 const MAX_DEPTH: usize = 64;
 
 fn bad(what: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, format!("damaged database: {what}"))
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("damaged database: {what}"),
+    )
 }
 
 impl Database {
@@ -95,7 +114,13 @@ impl Database {
         if usable < 480 {
             return Err(bad("reserved space"));
         }
-        Ok(Self { bytes, page_size, usable, overlay: HashMap::new(), wal: Vec::new() })
+        Ok(Self {
+            bytes,
+            page_size,
+            usable,
+            overlay: HashMap::new(),
+            wal: Vec::new(),
+        })
     }
 
     /// The log is a header and a series of frames, each a page number plus
@@ -123,11 +148,18 @@ impl Database {
         let mut pending = Vec::new();
         let mut pos = 32;
         while pos + 24 + self.page_size <= wal.len() {
-            let (header, page) = (&wal[pos..pos + 24], &wal[pos + 24..pos + 24 + self.page_size]);
+            let (header, page) = (
+                &wal[pos..pos + 24],
+                &wal[pos + 24..pos + 24 + self.page_size],
+            );
             if &header[8..16] != salt {
                 break;
             }
-            (s0, s1) = wal_checksum(page, big_endian, wal_checksum(&header[..8], big_endian, (s0, s1)));
+            (s0, s1) = wal_checksum(
+                page,
+                big_endian,
+                wal_checksum(&header[..8], big_endian, (s0, s1)),
+            );
             if (s0, s1) != (be(&header[16..]), be(&header[20..])) {
                 break; // torn write: stop at the last good frame
             }
@@ -167,10 +199,22 @@ impl Database {
         self.walk(1, 0, &mut HashSet::new(), &mut |_, row| schema.push(row))?;
         let entry = schema
             .iter()
-            .find(|r| r.first().and_then(Value::as_text) == Some("table") && r.get(1).and_then(Value::as_text).is_some_and(|n| n.eq_ignore_ascii_case(name)))
+            .find(|r| {
+                r.first().and_then(Value::as_text) == Some("table")
+                    && r.get(1)
+                        .and_then(Value::as_text)
+                        .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            })
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no table {name}")))?;
-        let root = entry.get(3).and_then(Value::as_int).ok_or_else(|| bad("root page"))? as u32;
-        let sql = entry.get(4).and_then(Value::as_text).unwrap_or_default().to_string();
+        let root = entry
+            .get(3)
+            .and_then(Value::as_int)
+            .ok_or_else(|| bad("root page"))? as u32;
+        let sql = entry
+            .get(4)
+            .and_then(Value::as_text)
+            .unwrap_or_default()
+            .to_string();
         Ok((root, sql))
     }
 
@@ -178,14 +222,25 @@ impl Database {
         if let Some(page) = self.overlay.get(&number) {
             return Ok(page);
         }
-        let start = (number as usize).checked_sub(1).ok_or_else(|| bad("page 0"))? * self.page_size;
-        self.bytes.get(start..start + self.page_size).ok_or_else(|| bad("page past end of file"))
+        let start = (number as usize)
+            .checked_sub(1)
+            .ok_or_else(|| bad("page 0"))?
+            * self.page_size;
+        self.bytes
+            .get(start..start + self.page_size)
+            .ok_or_else(|| bad("page past end of file"))
     }
 
     /// Visits every row of the table B-tree rooted at `number`. Offsets
     /// inside a page come from the file and may be damaged, so every read is
     /// checked; `seen` stops a damaged tree that points back at itself.
-    fn walk(&self, number: u32, depth: usize, seen: &mut HashSet<u32>, visit: &mut dyn FnMut(i64, Vec<Value>)) -> io::Result<()> {
+    fn walk(
+        &self,
+        number: u32,
+        depth: usize,
+        seen: &mut HashSet<u32>,
+        visit: &mut dyn FnMut(i64, Vec<Value>),
+    ) -> io::Result<()> {
         if depth > MAX_DEPTH {
             return Err(bad("tree too deep"));
         }
@@ -241,7 +296,10 @@ impl Database {
             let k = min_local + (len - min_local) % (u - 4);
             if k <= max_local { k } else { min_local }
         };
-        let mut out = page.get(at..at + local).ok_or_else(|| bad("cell past end of page"))?.to_vec();
+        let mut out = page
+            .get(at..at + local)
+            .ok_or_else(|| bad("cell past end of page"))?
+            .to_vec();
         if local < len {
             let mut next = be32(&page[at + local..]).ok_or_else(|| bad("cell past end of page"))?;
             while out.len() < len {
@@ -258,17 +316,16 @@ impl Database {
     }
 }
 
-/// A big-endian u32 from the first four bytes, if there are four.
-fn be32(b: &[u8]) -> Option<u32> {
-    Some(u32::from_be_bytes(b.get(..4)?.try_into().ok()?))
-}
-
 /// The WAL's running checksum over 8-byte steps.
 fn wal_checksum(bytes: &[u8], big_endian: bool, (mut s0, mut s1): (u32, u32)) -> (u32, u32) {
     for step in bytes.as_chunks::<8>().0 {
         let word = |b: &[u8]| {
             let b: [u8; 4] = b.try_into().unwrap();
-            if big_endian { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) }
+            if big_endian {
+                u32::from_be_bytes(b)
+            } else {
+                u32::from_le_bytes(b)
+            }
         };
         s0 = s0.wrapping_add(word(&step[..4])).wrapping_add(s1);
         s1 = s1.wrapping_add(word(&step[4..])).wrapping_add(s0);
@@ -276,120 +333,26 @@ fn wal_checksum(bytes: &[u8], big_endian: bool, (mut s0, mut s1): (u32, u32)) ->
     (s0, s1)
 }
 
-/// SQLite's variable-length integer: up to 9 bytes, 7 bits each (8 in the last).
-fn varint(b: &[u8]) -> (u64, usize) {
-    let mut v = 0u64;
-    for (i, &byte) in b.iter().take(9).enumerate() {
-        if i == 8 {
-            return ((v << 8) | byte as u64, 9);
-        }
-        v = (v << 7) | (byte & 0x7F) as u64;
-        if byte & 0x80 == 0 {
-            return (v, i + 1);
-        }
-    }
-    (v, b.len().min(9))
-}
-
-/// A row: a header of type codes, then the values they describe.
-fn record(payload: &[u8]) -> io::Result<Vec<Value>> {
-    let (header_len, mut pos) = varint(payload);
-    let header_len = header_len as usize;
-    let mut body = header_len;
-    let mut values = Vec::new();
-    while pos < header_len {
-        let (kind, n) = varint(payload.get(pos..).ok_or_else(|| bad("row header past end of row"))?);
-        pos += n;
-        let size = value_size(kind).ok_or_else(|| bad("reserved type code"))?;
-        let end = body.checked_add(size).ok_or_else(|| bad("value past end of row"))?;
-        let bytes = payload.get(body..end).ok_or_else(|| bad("value past end of row"))?;
-        body += size;
-        values.push(decode(kind, bytes));
-    }
-    Ok(values)
-}
-
-/// How many body bytes a value of this serial type takes; `None` for the
-/// reserved types 10 and 11.
-fn value_size(kind: u64) -> Option<usize> {
-    Some(match kind {
-        0 | 8 | 9 => 0,
-        1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 6, 6 | 7 => 8,
-        k if k >= 12 => usize::try_from((k - 12) / 2).ok()?,
-        _ => return None,
-    })
-}
-
-/// A value from its serial type and exactly `value_size(kind)` bytes.
-fn decode(kind: u64, bytes: &[u8]) -> Value {
-    let int = || {
-        let shift = 64 - 8 * bytes.len() as u32;
-        ((bytes.iter().fold(0u64, |v, &b| (v << 8) | b as u64) << shift) as i64) >> shift // sign-extend
-    };
-    match kind {
-        0 => Value::Null,
-        1..=6 => Value::Int(int()),
-        7 => Value::Real(f64::from_be_bytes(bytes.try_into().unwrap_or_default())),
-        8 => Value::Int(0),
-        9 => Value::Int(1),
-        k if k % 2 == 0 => Value::Blob(bytes.to_vec()),
-        _ => Value::Text(String::from_utf8_lossy(bytes).into_owned()),
-    }
-}
-
-/// Column names from a CREATE TABLE statement.
-fn column_names(sql: &str) -> Vec<String> {
-    let (Some(open), Some(close)) = (sql.find('('), sql.rfind(')')) else { return Vec::new() };
-    if close < open {
-        return Vec::new();
-    }
-    let mut columns = Vec::new();
-    let (mut depth, mut start) = (0, open + 1);
-    let body = &sql[..close];
-    for (i, c) in body.char_indices().skip_while(|&(i, _)| i <= open) {
-        match c {
-            '(' => depth += 1,
-            ')' => depth -= 1,
-            ',' if depth == 0 => {
-                columns.push(&body[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    columns.push(&body[start..]);
-    const CONSTRAINTS: [&str; 5] = ["PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "CONSTRAINT"];
-    columns
-        .iter()
-        .filter_map(|def| def.split(|c: char| c.is_whitespace() || c == '(').find(|t| !t.is_empty()))
-        .map(|name| name.trim_matches(['"', '`', '[', ']', '\'']).to_string())
-        .filter(|name| !CONSTRAINTS.iter().any(|k| name.eq_ignore_ascii_case(k)))
-        .collect()
-}
-
-/// Which column, if any, is an alias for the rowid (`x INTEGER PRIMARY KEY`).
-fn rowid_alias(sql: &str) -> Option<usize> {
-    let names = column_names(sql);
-    let upper = sql.to_uppercase();
-    names.iter().position(|name| {
-        let pattern = format!("{} INTEGER PRIMARY KEY", name.to_uppercase());
-        upper.contains(&pattern)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn test_db() -> Database {
-        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/sqlite-test.db")).unwrap();
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/sqlite-test.db"
+        ))
+        .unwrap();
         Database::open(bytes).unwrap()
     }
 
     #[test]
     fn reads_every_row_of_a_multi_level_table() {
         let table = test_db().table("items").unwrap();
-        assert_eq!(table.columns, ["id", "name", "size", "ratio", "data", "note"]);
+        assert_eq!(
+            table.columns,
+            ["id", "name", "size", "ratio", "data", "note"]
+        );
         assert_eq!(table.rows.len(), 2000);
         let (id, name, size, ratio) = (0, table.column("name").unwrap(), 2, 3);
         let row = &table.rows[41]; // rows come back in rowid order
@@ -418,35 +381,42 @@ mod tests {
     }
 
     #[test]
-    fn varints_and_schema_parsing() {
-        assert_eq!(varint(&[0x7F]), (127, 1));
-        assert_eq!(varint(&[0x81, 0x00]), (128, 2));
-        assert_eq!(varint(&[0xFF; 9]), (u64::MAX, 9));
-        let sql = "CREATE TABLE Files (fileID TEXT PRIMARY KEY, domain TEXT, flags INTEGER, file BLOB, UNIQUE(fileID))";
-        assert_eq!(column_names(sql), ["fileID", "domain", "flags", "file"]);
-        assert_eq!(rowid_alias("CREATE TABLE t (z_pk INTEGER PRIMARY KEY, a)"), Some(0));
-        assert_eq!(rowid_alias(sql), None);
-    }
-
-    #[test]
     fn reads_changes_still_in_the_write_ahead_log() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata");
         let main = std::fs::read(format!("{dir}/sqlite-wal.db")).unwrap();
         let wal = std::fs::read(format!("{dir}/sqlite-wal.db-wal")).unwrap();
-        let state = |t: &Table| t.rows.iter().map(|r| r[1].as_int().unwrap()).collect::<Vec<_>>();
+        let state = |t: &Table| {
+            t.rows
+                .iter()
+                .map(|r| r[1].as_int().unwrap())
+                .collect::<Vec<_>>()
+        };
 
-        let without = Database::open(main.clone()).unwrap().table("ZASSET").unwrap();
+        let without = Database::open(main.clone())
+            .unwrap()
+            .table("ZASSET")
+            .unwrap();
         assert_eq!(state(&without), [0, 0]);
 
-        let with = Database::open_with_wal(main.clone(), Some(&wal)).unwrap().table("ZASSET").unwrap();
-        assert_eq!(state(&with), [0, 1, 0], "row 2 trashed and row 3 added in the log");
+        let with = Database::open_with_wal(main.clone(), Some(&wal))
+            .unwrap()
+            .table("ZASSET")
+            .unwrap();
+        assert_eq!(
+            state(&with),
+            [0, 1, 0],
+            "row 2 trashed and row 3 added in the log"
+        );
 
         // A log whose last frame was torn keeps only what was committed before it.
         let mut torn = wal.clone();
         let last = torn.len() - 1;
         torn[last] ^= 0xFF;
         // Both changes were one transaction, so a torn commit frame drops both.
-        let partial = Database::open_with_wal(main, Some(&torn)).unwrap().table("ZASSET").unwrap();
+        let partial = Database::open_with_wal(main, Some(&torn))
+            .unwrap()
+            .table("ZASSET")
+            .unwrap();
         assert_eq!(state(&partial), [0, 0]);
     }
 
@@ -461,10 +431,21 @@ mod tests {
     fn damaged_databases_never_panic() {
         let dir = env!("CARGO_MANIFEST_DIR");
         let read = |name: &str| std::fs::read(format!("{dir}/testdata/{name}")).unwrap();
-        let (plain, main, wal) = (read("sqlite-test.db"), read("sqlite-wal.db"), read("sqlite-wal.db-wal"));
+        let (plain, main, wal) = (
+            read("sqlite-test.db"),
+            read("sqlite-wal.db"),
+            read("sqlite-wal.db-wal"),
+        );
         let mut rng = crate::fuzz::Rng::new(0x1234_5678_9ABC_DEF1);
         for round in 0..crate::fuzz::rounds(300) {
-            let (mut db, mut log) = (if round % 3 == 0 { plain.clone() } else { main.clone() }, wal.clone());
+            let (mut db, mut log) = (
+                if round % 3 == 0 {
+                    plain.clone()
+                } else {
+                    main.clone()
+                },
+                wal.clone(),
+            );
             match round % 3 {
                 2 => rng.damage(&mut log, 8192),
                 _ => rng.damage(&mut db, 8192),
@@ -480,14 +461,25 @@ mod tests {
     /// An interior page that points back at itself must not loop forever.
     #[test]
     fn a_tree_that_loops_is_an_error() {
-        let mut bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/sqlite-test.db")).unwrap();
+        let mut bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/sqlite-test.db"
+        ))
+        .unwrap();
         let db = Database::open(bytes.clone()).unwrap();
         let mut schema = Vec::new();
-        db.walk(1, 0, &mut HashSet::new(), &mut |_, row| schema.push(row)).unwrap();
-        let root = schema.iter().find(|r| r[1].as_text() == Some("items")).unwrap()[3].as_int().unwrap() as usize;
+        db.walk(1, 0, &mut HashSet::new(), &mut |_, row| schema.push(row))
+            .unwrap();
+        let root = schema
+            .iter()
+            .find(|r| r[1].as_text() == Some("items"))
+            .unwrap()[3]
+            .as_int()
+            .unwrap() as usize;
         let page = (root - 1) * db.page_size;
         assert_eq!(bytes[page], 0x05, "items needs an interior root page");
-        bytes[page + 8..page + 12].copy_from_slice(&(root as u32).to_be_bytes()); // right child: itself
+        // Right child: itself.
+        bytes[page + 8..page + 12].copy_from_slice(&(root as u32).to_be_bytes());
         let err = Database::open(bytes).unwrap().table("items").err().unwrap();
         assert!(err.to_string().contains("loop"), "{err}");
     }

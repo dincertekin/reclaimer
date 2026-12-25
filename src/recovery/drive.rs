@@ -1,0 +1,173 @@
+//! Recovering from a drive or a disk image: first by name from the
+//! filesystem, then by content from every block.
+
+use std::collections::HashSet;
+use std::io;
+use std::path::Path;
+use std::sync::atomic::Ordering;
+
+use super::{FoundFile, Reporter, ScanUpdate, output};
+use crate::fs::{self, DeletedFile, Volume};
+use crate::media::{Category, extension_of, kind_name};
+use crate::scanner::{self, ScanEvent};
+use crate::source::{self, BlockSource, FileSource};
+
+pub(super) fn recover(
+    mut reader: FileSource,
+    name: &str,
+    output_dir: &Path,
+    reporter: &Reporter,
+) -> io::Result<()> {
+    // A second handle for saving, as the scan holds the first. Cloning
+    // (rather than reopening) means one permission prompt, not two.
+    let mut saver = reader.try_clone()?;
+
+    let folder = output::create_scan_folder(output_dir, name)?;
+    reporter.send(ScanUpdate::Started {
+        folder: folder.clone(),
+    });
+    // The clock starts once permission is granted, so the estimate is honest.
+    reporter.send(ScanUpdate::Progress {
+        done: 0,
+        total: reader.size(),
+    });
+
+    reporter.send(ScanUpdate::Stage("Looking for deleted files\u{2026}"));
+    let volumes = fs::analyze(&mut reader).unwrap_or_default();
+    let named_starts = recover_named(&mut saver, &volumes, &folder, reporter)?;
+    if reporter.is_cancelled() {
+        return Ok(());
+    }
+
+    reporter.send(ScanUpdate::Stage("Searching every block\u{2026}"));
+    carve(
+        &mut reader,
+        &mut saver,
+        &volumes,
+        &named_starts,
+        &folder,
+        reporter,
+    )
+}
+
+/// Saves the deleted files the filesystem still lists, with their names and
+/// folders. Returns where on the source they start, so that carving doesn't
+/// report them twice.
+fn recover_named(
+    saver: &mut FileSource,
+    volumes: &[Volume],
+    scan_folder: &Path,
+    reporter: &Reporter,
+) -> io::Result<HashSet<u64>> {
+    let mut starts = HashSet::new();
+    for file in volumes.iter().flat_map(|volume| &volume.files) {
+        if reporter.is_cancelled() {
+            break;
+        }
+        let Some(found) = save_named(saver, file, scan_folder).map_err(could_not_save)? else {
+            continue;
+        };
+        // A file cut short had a wrong size or position in its record, so
+        // carving should still look for the real one there.
+        if found.size == file.size {
+            starts.extend(file.start());
+        }
+        reporter.send(ScanUpdate::Found(found));
+    }
+    Ok(starts)
+}
+
+/// Saves one file. `None` when its record points to nothing on the source.
+fn save_named(
+    saver: &mut FileSource,
+    file: &DeletedFile,
+    scan_folder: &Path,
+) -> io::Result<Option<FoundFile>> {
+    let path = output::destination(scan_folder, &file.folder, &file.name)?;
+    let saved = source::save(saver, &file.pieces, &path)?;
+    if saved.len == 0 {
+        std::fs::remove_file(&path)?; // the empty file just created
+        return Ok(None);
+    }
+
+    let extension = extension_of(&file.name);
+    let looks_right = output::content_matches_name(&path, &extension)?;
+    Ok(Some(FoundFile {
+        kind: kind_name(&extension),
+        category: Category::from_ext(&extension),
+        extension,
+        offset: file.start(),
+        size: saved.len,
+        filename: output::file_name(&path),
+        path,
+        complete: file.intact && saved.complete && looks_right,
+        folder: Some(file.folder.clone()),
+        modified: file.modified.map(|modified| modified.local()),
+        recently_deleted: false,
+    }))
+}
+
+/// Searches every block for files the filesystem has forgotten, skipping
+/// ones already recovered by name, and space that belongs to files that still
+/// exist (those aren't lost).
+fn carve(
+    reader: &mut FileSource,
+    saver: &mut FileSource,
+    volumes: &[Volume],
+    named_starts: &HashSet<u64>,
+    scan_folder: &Path,
+    reporter: &Reporter,
+) -> io::Result<()> {
+    let in_use = |offset: u64| {
+        volumes
+            .iter()
+            .filter_map(|volume| volume.allocation.as_ref())
+            .any(|allocation| allocation.contains(offset))
+    };
+    let mut saved = 0_u32;
+    let mut save_error = None;
+
+    scanner::scan(reader, reporter.cancel, |event| match event {
+        ScanEvent::Progress { done, total } => {
+            reporter.send(ScanUpdate::Progress { done, total });
+        }
+        ScanEvent::Found(item) if named_starts.contains(&item.offset) || in_use(item.offset) => {}
+        ScanEvent::Found(item) => {
+            let filename = format!("recovered_{}.{}", saved + 1, item.kind.ext);
+            let path = scan_folder.join(&filename);
+            let exported = match scanner::export(saver, &item, &path) {
+                Ok(exported) => exported,
+                Err(error) => {
+                    // Can't save (disk full, permissions): stop rather than
+                    // keep reporting files that aren't there.
+                    save_error.get_or_insert(error);
+                    reporter.cancel.store(true, Ordering::Relaxed);
+                    return;
+                }
+            };
+            saved += 1;
+            reporter.send(ScanUpdate::Found(FoundFile {
+                kind: item.kind.name.to_string(),
+                category: Category::from_ext(item.kind.ext),
+                extension: item.kind.ext.to_string(),
+                offset: Some(item.offset),
+                size: exported.len,
+                filename,
+                path,
+                complete: item.complete && exported.complete,
+                folder: None,
+                modified: None,
+                recently_deleted: false,
+            }));
+        }
+    })?;
+
+    save_error.map_or(Ok(()), |error| Err(could_not_save(error)))
+}
+
+fn could_not_save(error: io::Error) -> io::Error {
+    io::Error::new(
+        error.kind(),
+        format!("Could not save recovered file: {error}"),
+    )
+}

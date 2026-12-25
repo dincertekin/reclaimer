@@ -9,7 +9,9 @@
 use std::collections::HashSet;
 use std::io;
 
-use super::{is_noise, join, le16, le32, utf16, Allocation, DeletedFile, Modified, Timestamp, Volume};
+use super::{
+    Allocation, DeletedFile, Modified, Timestamp, Volume, is_noise, join, le16, le32, utf16,
+};
 use crate::source::{Piece, Window};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,13 +22,13 @@ enum Kind {
 }
 
 struct Layout {
-    kind:     Kind,
-    cluster:  u64,
-    fat:      u64,           // byte offset of the first FAT
-    fat_len:  u64,
-    root:     Root,
-    data:     u64,           // byte offset of cluster 2
-    clusters: u32,           // number of data clusters
+    kind: Kind,
+    cluster: u64,
+    fat: u64, // byte offset of the first FAT
+    fat_len: u64,
+    root: Root,
+    data: u64,     // byte offset of cluster 2
+    clusters: u32, // number of data clusters
 }
 
 enum Root {
@@ -54,8 +56,14 @@ fn layout(b: &[u8; 512], volume: u64) -> Option<Layout> {
     let reserved = le16(b, 14) as u64;
     let fats = b[16] as u64;
     let root_entries = le16(b, 17) as u64;
-    let total = match le16(b, 19) { 0 => le32(b, 32) as u64, n => n as u64 };
-    let fat_size = match le16(b, 22) { 0 => le32(b, 36) as u64, n => n as u64 };
+    let total = match le16(b, 19) {
+        0 => le32(b, 32) as u64,
+        n => n as u64,
+    };
+    let fat_size = match le16(b, 22) {
+        0 => le32(b, 36) as u64,
+        n => n as u64,
+    };
 
     if ![512, 1024, 2048, 4096].contains(&sector)
         || !per_cluster.is_power_of_two()
@@ -78,7 +86,10 @@ fn layout(b: &[u8; 512], volume: u64) -> Option<Layout> {
     let fat = volume + reserved * sector;
     let root = match kind {
         Kind::Fat32 => Root::Cluster(le32(b, 44)),
-        _ => Root::Fixed { offset: fat + fats * fat_size * sector, len: root_sectors * sector },
+        _ => Root::Fixed {
+            offset: fat + fats * fat_size * sector,
+            len: root_sectors * sector,
+        },
     };
     Some(Layout {
         kind,
@@ -92,10 +103,18 @@ fn layout(b: &[u8; 512], volume: u64) -> Option<Layout> {
 }
 
 pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
-    let boot = w.array::<512>(volume)?.ok_or(io::ErrorKind::UnexpectedEof)?;
+    let boot = w
+        .array::<512>(volume)?
+        .ok_or(io::ErrorKind::UnexpectedEof)?;
     let layout = layout(&boot, volume).ok_or(io::ErrorKind::InvalidData)?;
     let table = w.bytes(layout.fat, layout.fat_len as usize)?.to_vec();
-    let mut reader = Reader { w, layout, table, files: Vec::new(), seen: HashSet::new() };
+    let mut reader = Reader {
+        w,
+        layout,
+        table,
+        files: Vec::new(),
+        seen: HashSet::new(),
+    };
 
     let root = match reader.layout.root {
         Root::Fixed { offset, len } => reader.w.bytes(offset, len as usize)?.to_vec(),
@@ -106,7 +125,12 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
     };
     reader.directory(&root, "/", false, 0)?;
 
-    let mut allocation = Allocation::new(volume..volume + len, reader.layout.data, reader.layout.cluster, reader.layout.clusters as usize);
+    let mut allocation = Allocation::new(
+        volume..volume + len,
+        reader.layout.data,
+        reader.layout.cluster,
+        reader.layout.clusters as usize,
+    );
     for i in 0..reader.layout.clusters {
         if reader.next(i + 2) != 0 {
             allocation.mark(i as usize);
@@ -117,15 +141,19 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
         Kind::Fat16 => "FAT16",
         Kind::Fat32 => "FAT32",
     };
-    Ok(Volume { filesystem, files: reader.files, allocation: Some(allocation) })
+    Ok(Volume {
+        filesystem,
+        files: reader.files,
+        allocation: Some(allocation),
+    })
 }
 
 struct Reader<'w, 'a> {
-    w:      &'w mut Window<'a>,
+    w: &'w mut Window<'a>,
     layout: Layout,
-    table:  Vec<u8>,       // the first FAT, in memory
-    files:  Vec<DeletedFile>,
-    seen:   HashSet<u32>,  // directories already read (guards against loops)
+    table: Vec<u8>, // the first FAT, in memory
+    files: Vec<DeletedFile>,
+    seen: HashSet<u32>, // directories already read (guards against loops)
 }
 
 impl Reader<'_, '_> {
@@ -133,14 +161,23 @@ impl Reader<'_, '_> {
     fn next(&self, cluster: u32) -> u32 {
         let t = &self.table;
         let n = cluster as usize;
-        let get16 = |at: usize| t.get(at..at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32);
+        let get16 = |at: usize| {
+            t.get(at..at + 2)
+                .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32)
+        };
         match self.layout.kind {
             Kind::Fat12 => {
                 let v = get16(n + n / 2);
-                if n.is_multiple_of(2) { v & 0xFFF } else { v >> 4 }
+                if n.is_multiple_of(2) {
+                    v & 0xFFF
+                } else {
+                    v >> 4
+                }
             }
             Kind::Fat16 => get16(n * 2),
-            Kind::Fat32 => t.get(n * 4..n * 4 + 4).map_or(0, |b| le32(b, 0) & 0x0FFF_FFFF),
+            Kind::Fat32 => t
+                .get(n * 4..n * 4 + 4)
+                .map_or(0, |b| le32(b, 0) & 0x0FFF_FFFF),
         }
     }
 
@@ -166,7 +203,13 @@ impl Reader<'_, '_> {
         Ok(out)
     }
 
-    fn directory(&mut self, bytes: &[u8], folder: &str, deleted_parent: bool, depth: usize) -> io::Result<()> {
+    fn directory(
+        &mut self,
+        bytes: &[u8],
+        folder: &str,
+        deleted_parent: bool,
+        depth: usize,
+    ) -> io::Result<()> {
         let mut long_parts: Vec<&[u8]> = Vec::new();
         for e in bytes.as_chunks::<32>().0 {
             if e[0] == 0x00 {
@@ -187,7 +230,11 @@ impl Reader<'_, '_> {
                 continue;
             }
 
-            let high = if self.layout.kind == Kind::Fat32 { (le16(e, 20) as u32) << 16 } else { 0 };
+            let high = if self.layout.kind == Kind::Fat32 {
+                (le16(e, 20) as u32) << 16
+            } else {
+                0
+            };
             let first = high | le16(e, 26) as u32;
             let size = le32(e, 28) as u64;
 
@@ -195,7 +242,11 @@ impl Reader<'_, '_> {
                 if depth >= MAX_DEPTH || !self.valid(first) || !self.seen.insert(first) {
                     continue;
                 }
-                let contents = if deleted { self.deleted_directory(first)? } else { self.chain(first)? };
+                let contents = if deleted {
+                    self.deleted_directory(first)?
+                } else {
+                    self.chain(first)?
+                };
                 self.directory(&contents, &join(folder, &name), deleted, depth + 1)?;
             } else if deleted && size > 0 && self.valid(first) && !is_noise(&name) {
                 self.deleted_file(name, folder, first, size, e);
@@ -212,8 +263,16 @@ impl Reader<'_, '_> {
         let len = (self.layout.cluster * 16).min(256 * 1024);
         let bytes = self.w.bytes(offset, len as usize)?.to_vec();
         // Some writers put long-name entries even before ".", so skip those.
-        let dot = bytes.as_chunks::<32>().0.iter().find(|e| e[11] != LONG_NAME);
-        Ok(if dot.is_some_and(|e| &e[..11] == b".          ") { bytes } else { Vec::new() })
+        let dot = bytes
+            .as_chunks::<32>()
+            .0
+            .iter()
+            .find(|e| e[11] != LONG_NAME);
+        Ok(if dot.is_some_and(|e| &e[..11] == b".          ") {
+            bytes
+        } else {
+            Vec::new()
+        })
     }
 
     fn deleted_file(&mut self, name: String, folder: &str, first: u32, size: u64, entry: &[u8]) {
@@ -226,7 +285,10 @@ impl Reader<'_, '_> {
             name,
             folder: folder.to_string(),
             size,
-            pieces: vec![Piece::Disk { offset: self.offset(first), len: size }],
+            pieces: vec![Piece::Disk {
+                offset: self.offset(first),
+                len: size,
+            }],
             modified: Timestamp::from_dos(le16(entry, 24), le16(entry, 22)).map(Modified::Local),
             intact: free,
         });
@@ -255,8 +317,14 @@ fn name(entry: &[u8], long_parts: &[&[u8]]) -> String {
     if raw[0] == DELETED {
         raw[0] = short_initial(&long);
     }
-    let sum = raw.iter().fold(0u8, |s, &b| s.rotate_right(1).wrapping_add(b));
-    if !long.is_empty() && long_parts.iter().all(|p| p[13] == sum) { long } else { short }
+    let sum = raw
+        .iter()
+        .fold(0u8, |s, &b| s.rotate_right(1).wrapping_add(b));
+    if !long.is_empty() && long_parts.iter().all(|p| p[13] == sum) {
+        long
+    } else {
+        short
+    }
 }
 
 /// The first character of the short name FAT derives from a long name:
@@ -264,7 +332,9 @@ fn name(entry: &[u8], long_parts: &[&[u8]]) -> String {
 /// a short name can't hold become "_".
 fn short_initial(long: &str) -> u8 {
     match long.trim_start_matches(['.', ' ']).chars().next() {
-        Some(c) if c.is_ascii_alphanumeric() || "$%'-_@~`!(){}^#&".contains(c) => c.to_ascii_uppercase() as u8,
+        Some(c) if c.is_ascii_alphanumeric() || "$%'-_@~`!(){}^#&".contains(c) => {
+            c.to_ascii_uppercase() as u8
+        }
         _ => b'_',
     }
 }
@@ -288,5 +358,9 @@ fn short_name(e: &[u8]) -> String {
         base.replace_range(..1, "\u{E5}"); // a real first character 0xE5
     }
     let ext = text(&e[8..11], e[12] & 0x10 != 0);
-    if ext.is_empty() { base } else { format!("{base}.{ext}") }
+    if ext.is_empty() {
+        base
+    } else {
+        format!("{base}.{ext}")
+    }
 }

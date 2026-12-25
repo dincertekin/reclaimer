@@ -1,10 +1,10 @@
 # Developing Reclaimer
 
 Reclaimer is a native desktop app written in Rust with
-[egui](https://github.com/emilk/egui). It's also a learning project:
-priorities are learning Rust correctly, then working features, then speed.
-Code is kept in small focused modules, avoids premature abstraction, and
-comments explain *why* rather than *what*.
+[egui](https://github.com/emilk/egui). Code follows the
+[Rust Style Guide](https://doc.rust-lang.org/style-guide/) through `cargo fmt`,
+is kept in small focused modules, avoids premature abstraction, and comments
+explain *why* rather than *what*.
 
 ## Run it
 
@@ -24,6 +24,12 @@ cargo test                         # the test suite
 ```
 src/
 ├── main.rs              # entry point, window, --diagnose
+├── recovery/            # a whole scan, from a source to saved files; no UI code
+│   ├── mod.rs           # run(), Source, FoundFile, ScanUpdate
+│   ├── drive.rs         # drives and disk images: by name, then by content
+│   ├── backup.rs        # iPhone backups
+│   ├── phone.rs         # phones on a cable
+│   └── output.rs        # safe, unique names for saved files
 ├── source/
 │   ├── mod.rs           # BlockSource trait, FileSource, Piece + save()
 │   ├── window.rs        # read-ahead buffer: few large aligned reads
@@ -36,18 +42,23 @@ src/
 │                        # messages.rs (deleted messages in a backup)
 ├── sqlite/
 │   ├── mod.rs           # small read-only SQLite reader, with write-ahead logs
+│   ├── record.rs        # decoding a row's bytes
+│   ├── schema.rs        # column names from CREATE TABLE
 │   └── deleted.rs       # deleted rows, from free space and old page copies
-├── media.rs             # file categories by extension
+├── media.rs             # file categories and kinds, by extension
+├── fuzz.rs              # tests only: damages files at random
 └── ui/
-    ├── mod.rs           # app state, frame loop, actions
-    ├── theme.rs         # the design system: light and dark colours, system fonts, buttons, menus
-    ├── sidebar.rs       # the sidebar rows both screens share
+    ├── mod.rs           # app state, frame loop, results from background threads
+    ├── scan.rs          # starts and stops the scan thread
     ├── choose.rs        # screen 1: pick a drive, phone, backup or disk image
-    ├── results.rs       # screen 2: progress, list or grid, filters, sort, inspector
+    ├── results/         # screen 2: sidebar, toolbar, list, grid, inspector
+    ├── theme/           # the design system: colours, system fonts, controls
+    ├── sidebar.rs       # the sidebar rows both screens share
     ├── icons.rs         # Phosphor icons and the Reclaimer mark
-    ├── thumbs.rs        # background thumbnails with a capped cache
-    ├── scan.rs          # background scan thread
-    ├── types.rs         # shared types and formatting
+    ├── thumbnails.rs    # background thumbnails with a capped cache
+    ├── view.rs          # filters, sorting, list or grid
+    ├── format.rs        # sizes, counts, dates and paths as text
+    ├── desktop.rs       # Finder, Explorer or Files; the default folder
     └── tests.rs         # drives the real UI headlessly (egui_kittest)
 ```
 
@@ -66,6 +77,12 @@ src/
 | `tokio` | A small runtime for the two async phone libraries |
 | `windows`, `windows-sys` | Drive geometry and model, HEIC thumbnails (WIC) on Windows |
 
+## Disk space
+
+Build output goes to `target/`, which Cargo never empties by itself.
+`Cargo.toml` leaves debug info out of the dependencies to keep it small. Run
+`cargo clean` to delete it all; the next build starts from scratch.
+
 ## Tests and fixtures
 
 `cargo test` runs everything. Formats are tested against files made by
@@ -74,7 +91,7 @@ itself:
 
 | Fixture | Made by | Rebuild with |
 |---------|---------|--------------|
-| `test.img`: two photos at known offsets | — | — |
+| `testdata/photos.img`: two photos at known offsets | — | — |
 | `testdata/fat12.img`, `fat16.img`, `exfat.img`: deleted files in folders | macOS | `testdata/make-fixtures.sh` |
 | FAT32 volume | the `fatfs` crate, at test time | — |
 | NTFS volume | built by hand in the tests (nothing here can format NTFS) | — |

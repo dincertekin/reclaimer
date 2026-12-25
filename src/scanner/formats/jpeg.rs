@@ -2,10 +2,13 @@
 //! We hop from marker to marker. Hopping (rather than searching for `FF D9`)
 //! skips over embedded EXIF thumbnails, which carry their own `FF D9`.
 
+use super::{Carved, Kind, Window, be16};
 use std::io;
-use super::{be16, Carved, Kind, Window};
 
-const KIND: Kind = Kind { name: "JPEG", ext: "jpg" };
+const KIND: Kind = Kind {
+    name: "JPEG",
+    ext: "jpg",
+};
 
 pub fn matches(h: &[u8]) -> bool {
     // SOI (FF D8) followed by any segment marker: covers JFIF (E0),
@@ -18,17 +21,21 @@ pub fn carve(w: &mut Window, start: u64, limit: u64) -> io::Result<Option<Carved
     let mut in_image = false; // set once we pass the first scan (SOS)
 
     while pos < limit {
-        let Some([ff, marker]) = w.array(pos)? else { break };
+        let Some([ff, marker]) = w.array(pos)? else {
+            break;
+        };
         if ff != 0xFF {
             break;
         }
         match marker {
             0xFF => pos += 1, // fill byte
             0xD9 => return Ok(Some(Carved::complete(pos + 2 - start, KIND))),
-            0xD8 => break,    // a new image starts: ours was cut short
+            0xD8 => break,                  // a new image starts: ours was cut short
             0x01 | 0xD0..=0xD7 => pos += 2, // markers without a payload
             0xC0..=0xFE => {
-                let Some(len) = w.array::<2>(pos + 2)? else { break };
+                let Some(len) = w.array::<2>(pos + 2)? else {
+                    break;
+                };
                 let len = be16(&len) as u64;
                 if len < 2 {
                     break;
@@ -101,7 +108,10 @@ mod tests {
         data.extend([0u8; 100]);
         data.extend([0xFF, 0xD9]);
         assert!(matches(&data));
-        assert_eq!(carve_vec(data, carve), Some(Carved::complete(jpg.len() as u64, KIND)));
+        assert_eq!(
+            carve_vec(data, carve),
+            Some(Carved::complete(jpg.len() as u64, KIND))
+        );
     }
 
     #[test]
@@ -114,14 +124,18 @@ mod tests {
 
     #[test]
     fn garbage_after_header_is_rejected() {
-        assert_eq!(carve_vec(vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x00, 0, 0], carve), None);
+        assert_eq!(
+            carve_vec(vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x00, 0, 0], carve),
+            None
+        );
     }
 
     #[test]
     fn real_photo_does_not_swallow_the_next_one() {
-        // test.img holds two real photos; put them back to back, no gap.
-        let image  = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/test.img")).unwrap();
-        let first  = image[1024..1024 + 94_978].to_vec();
+        // photos.img holds two real photos; put them back to back, no gap.
+        let image =
+            std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/photos.img")).unwrap();
+        let first = image[1024..1024 + 94_978].to_vec();
         let second = image[102_400..102_400 + 42_355].to_vec();
         let carved = carve_vec([first.clone(), second].concat(), carve).unwrap();
         assert_eq!(carved, Carved::complete(first.len() as u64, KIND));
