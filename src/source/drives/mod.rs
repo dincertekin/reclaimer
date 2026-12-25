@@ -113,7 +113,9 @@ mod tests {
     #[test]
     fn boot_drive_holds_everything() {
         let home = std::env::temp_dir().join("not-created-yet/deeper");
-        assert!(drive(&["/"]).holds(&home));
+        // "/", or on Windows the temporary folder's own drive, such as "C:\\".
+        let root = home.ancestors().last().unwrap().to_str().unwrap();
+        assert!(drive(&[root]).holds(&home));
     }
 
     #[test]
