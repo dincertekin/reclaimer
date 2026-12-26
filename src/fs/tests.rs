@@ -346,8 +346,37 @@ fn timestamps() {
 }
 
 /// Damaged volumes must give errors or fewer files, never a crash.
+fn fuzz(good: &[u8], hot: usize) {
+    let mut rng = crate::fuzz::Rng::new(0x9E37_79B9_7F4A_7C15);
+    for _ in 0..crate::fuzz::rounds(10) {
+        let mut image = good.to_vec();
+        rng.damage(&mut image, hot);
+        let _ = analyze(&mut image);
+    }
+}
+
 #[test]
-fn damaged_volumes_never_panic() {
+fn damaged_fat12_never_panic() {
+    fuzz(&read("testdata/fat12.img"), 128 << 10);
+}
+
+#[test]
+fn damaged_fat16_never_panic() {
+    fuzz(&read("testdata/fat16.img"), 128 << 10);
+}
+
+#[test]
+fn damaged_exfat_never_panic() {
+    fuzz(&read("testdata/exfat.img"), 128 << 10);
+}
+
+#[test]
+fn damaged_ntfs_never_panic() {
+    fuzz(&ntfs_image(), (1 << 20) + (80 << 10)); // past the MBR gap, into the MFT
+}
+
+#[test]
+fn damaged_fat32_never_panic() {
     let mut fat32 = std::io::Cursor::new(vec![0u8; 34 << 20]);
     let options = fatfs::FormatVolumeOptions::new()
         .fat_type(fatfs::FatType::Fat32)
@@ -363,21 +392,7 @@ fn damaged_volumes_never_panic() {
             .unwrap();
         root.remove("DCIM/IMG_0001.JPG").unwrap();
     }
-    let volumes = [
-        (read("testdata/fat12.img"), 128 << 10),
-        (read("testdata/fat16.img"), 128 << 10),
-        (read("testdata/exfat.img"), 128 << 10),
-        (fat32.into_inner(), 128 << 10),
-        (ntfs_image(), (1 << 20) + (80 << 10)), // past the MBR gap, into the MFT
-    ];
-    let mut rng = crate::fuzz::Rng::new(0x9E37_79B9_7F4A_7C15);
-    for (good, hot) in &volumes {
-        for _ in 0..crate::fuzz::rounds(10) {
-            let mut image = good.clone();
-            rng.damage(&mut image, *hot);
-            let _ = analyze(&mut image);
-        }
-    }
+    fuzz(&fat32.into_inner(), 128 << 10);
 }
 
 /// A GPT header whose table offset overflows when turned into bytes.
@@ -392,4 +407,54 @@ fn gpt_with_an_impossible_table_offset() {
     image[512 + 80..512 + 84].copy_from_slice(&4u32.to_le_bytes());
     image[512 + 84..512 + 88].copy_from_slice(&128u32.to_le_bytes());
     assert!(analyze(&mut image).unwrap().is_empty());
+}
+
+/// The data of a compressed or encrypted file can't be used as it lies on
+/// disk, even when none of it was overwritten.
+#[test]
+fn compressed_and_encrypted_ntfs_files_are_not_intact() {
+    let good = ntfs_image();
+    // IMG_2001.JPG is record 30. Find its (non-resident) data attribute.
+    let record = (1 << 20) + 4 * ntfs::build::CLUSTER as usize + 30 * ntfs::build::RECORD;
+    let attribute = (record + 0x38..record + ntfs::build::RECORD)
+        .step_by(8)
+        .find(|&at| good[at..at + 4] == [0x80, 0, 0, 0] && good[at + 8] == 1)
+        .unwrap();
+    for (flags, intact) in [
+        (0x0000_u16, true),
+        (0x8000, true),
+        (0x0001, false),
+        (0x4000, false),
+    ] {
+        let mut image = good.clone();
+        image[attribute + 12..attribute + 14].copy_from_slice(&flags.to_le_bytes());
+        let volume = only_volume(&mut image);
+        let photo = file(&volume, "/", "IMG_2001.JPG");
+        assert_eq!(photo.intact, intact, "flags {flags:#06x}");
+    }
+}
+
+/// Without their records we can't tell which files still exist, so these
+/// volumes have to be listed.
+#[test]
+fn filesystems_we_cannot_read_are_listed() {
+    let mut apfs = vec![0u8; 1 << 17];
+    apfs[32..36].copy_from_slice(b"NXSB");
+    let mut ext4 = vec![0u8; 1 << 17];
+    ext4[1024 + 56..1024 + 58].copy_from_slice(&[0x53, 0xEF]);
+
+    for (name, volume) in [("APFS", apfs), ("ext4", ext4)] {
+        // Formatted whole, and in an MBR partition.
+        let mut partitioned = vec![0u8; 1 << 20];
+        partitioned[446 + 4] = 0x83;
+        partitioned[446 + 8..446 + 12].copy_from_slice(&2048u32.to_le_bytes());
+        partitioned[446 + 12..446 + 16].copy_from_slice(&256u32.to_le_bytes());
+        partitioned[510..512].copy_from_slice(&[0x55, 0xAA]);
+        partitioned.extend(&volume);
+        for mut image in [volume, partitioned] {
+            let volume = only_volume(&mut image);
+            assert_eq!(volume.filesystem, name);
+            assert!(volume.allocation.is_none());
+        }
+    }
 }

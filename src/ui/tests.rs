@@ -415,3 +415,36 @@ fn results_sort_by_date_name_kind_and_size() {
         "largest first"
     );
 }
+
+/// On a filesystem we can't read, carving also finds files that still exist.
+/// The results have to say so.
+#[test]
+fn a_drive_we_cannot_fully_read_gets_a_warning() {
+    let folder = std::env::temp_dir().join(format!("reclaimer-apfs-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut image = vec![0u8; 1 << 17];
+    image[32..36].copy_from_slice(b"NXSB"); // the start of an APFS container
+    image.extend(
+        std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/photos.img")).unwrap(),
+    );
+    let path = folder.join("mac.img");
+    std::fs::write(&path, image).unwrap();
+
+    let mut harness = Harness::builder()
+        .with_size(vec2(1080.0, 720.0))
+        .build_eframe(|cc| ReclaimerApp::new(cc, Some(path)));
+    harness.state_mut().output_dir = folder.clone();
+    let ctx = harness.ctx.clone();
+    harness.state_mut().start_scan(ctx);
+    step_until(&mut harness, |app| app.phase == Phase::Done);
+    harness.run_steps(2);
+    shot(&mut harness, "4-warning");
+
+    assert_eq!(harness.state().found.len(), 2);
+    assert!(
+        harness
+            .query_by_label_contains("APFS file system, so some of these files may not be deleted")
+            .is_some()
+    );
+    std::fs::remove_dir_all(folder).unwrap();
+}

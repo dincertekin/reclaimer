@@ -108,6 +108,7 @@ impl<'a> Window<'a> {
         self.buf.resize(want, 0);
         let got = match self.src.read_at(aligned, &mut self.buf) {
             Ok(got) => got,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e), // stopped
             Err(e) => self.read_around_bad_blocks(aligned, block as usize, e)?,
         };
         self.buf.truncate(got);
@@ -132,6 +133,7 @@ impl<'a> Window<'a> {
                     readable = true;
                     chunk[n..].fill(0);
                 }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
                 Err(_) => {
                     chunk.fill(0);
                     self.bad_blocks.push(at);

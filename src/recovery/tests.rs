@@ -1,8 +1,10 @@
 //! Whole recoveries from damaged disk images: whatever is wrong with the
 //! source, the scan must finish and keep what it can.
 
-use super::*;
 use std::sync::mpsc;
+
+use super::*;
+use crate::source::{self, Cancellable, Piece};
 
 fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/testdata/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -72,6 +74,39 @@ fn an_exfat_file_larger_than_its_volume_is_left_to_carving() {
         image[stream + 24..stream + 32].copy_from_slice(&(1_u64 << 60).to_le_bytes());
         assert_both_photos_intact(&recover("exfat-size", &image).unwrap());
     }
+}
+
+#[test]
+fn stopping_leaves_no_half_saved_file() {
+    let folder = std::env::temp_dir().join(format!("reclaimer-stop-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let image = folder.join("disk.img");
+    std::fs::write(&image, fixture("photos.img")).unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut source = Cancellable {
+        inner: FileSource::image(&image).unwrap(),
+        cancel: &cancel,
+    };
+    let piece = [Piece::Disk {
+        offset: 1024,
+        len: PHOTOS[0],
+    }];
+    let path = folder.join("photo.jpg");
+
+    cancel.store(true, Ordering::Relaxed);
+    let error = source::save(&mut source, &piece, &path).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+    assert!(!path.exists());
+
+    // A whole scan that is stopped ends without an error.
+    let (tx, _rx) = mpsc::channel();
+    let reporter = Reporter {
+        updates: &tx,
+        notify: &|| {},
+        cancel: &cancel,
+    };
+    run(&Source::Image(image), &folder, &reporter).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// Damages a volume at random and recovers it. Nothing may panic, and since

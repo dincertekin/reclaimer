@@ -143,8 +143,8 @@ impl ReclaimerApp {
                     plural(n, "file recovered", "files recovered")
                 };
                 ui.label(styled(detail, regular(12.0), palette.text_secondary));
-                if let Some(error) = &self.error {
-                    ui.add(egui::Label::new(styled(error, regular(12.0), palette.text)).wrap());
+                for message in [&self.error, &self.warning].into_iter().flatten() {
+                    ui.add(egui::Label::new(styled(message, regular(12.0), palette.text)).wrap());
                 }
 
                 ui.add_space(2.0);

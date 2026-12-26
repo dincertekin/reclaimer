@@ -10,6 +10,7 @@ mod exfat;
 mod fat;
 mod ntfs;
 mod partitions;
+mod unsupported;
 
 use crate::source::{BlockSource, Piece, Window};
 use std::io;
@@ -197,14 +198,25 @@ impl Allocation {
 }
 
 pub struct Volume {
-    #[allow(dead_code)] // read by tests; handy when debugging a drive
     pub filesystem: &'static str,
     pub files: Vec<DeletedFile>,
+    /// `None` when we can't tell which files still exist: the filesystem is
+    /// damaged, or one we can't read.
     pub allocation: Option<Allocation>,
 }
 
-/// Every volume on the source with a filesystem we can read. A damaged
-/// volume is skipped rather than failing the whole scan.
+impl Volume {
+    fn unreadable(filesystem: &'static str) -> Self {
+        Self {
+            filesystem,
+            files: Vec::new(),
+            allocation: None,
+        }
+    }
+}
+
+/// Every volume on the source with a filesystem we know. One we can't read
+/// is listed without files rather than failing the whole scan.
 pub fn analyze(src: &mut dyn BlockSource) -> io::Result<Vec<Volume>> {
     let mut w = Window::new(src);
     let mut volumes = Vec::new();
@@ -215,18 +227,18 @@ pub fn analyze(src: &mut dyn BlockSource) -> io::Result<Vec<Volume>> {
         let Some(boot) = w.array::<512>(offset)? else {
             continue;
         };
-        let result = if fat::detect(&boot) {
-            fat::read(&mut w, offset, len)
+        let (name, result) = if fat::detect(&boot) {
+            ("FAT", fat::read(&mut w, offset, len))
         } else if exfat::detect(&boot) {
-            exfat::read(&mut w, offset, len)
+            ("exFAT", exfat::read(&mut w, offset, len))
         } else if ntfs::detect(&boot) {
-            ntfs::read(&mut w, offset, len)
+            ("NTFS", ntfs::read(&mut w, offset, len))
+        } else if let Some(name) = unsupported::detect(&mut w, offset)? {
+            (name, Ok(Volume::unreadable(name)))
         } else {
             continue;
         };
-        if let Ok(volume) = result {
-            volumes.push(volume);
-        }
+        volumes.push(result.unwrap_or_else(|_| Volume::unreadable(name)));
     }
     Ok(volumes)
 }

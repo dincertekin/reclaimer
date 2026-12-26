@@ -4,23 +4,29 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::Path;
-use std::sync::atomic::Ordering;
 
 use super::{FoundFile, Reporter, ScanUpdate, output};
 use crate::fs::{self, DeletedFile, Volume};
 use crate::media::{Category, extension_of, kind_name};
 use crate::scanner::{self, ScanEvent};
-use crate::source::{self, BlockSource, FileSource};
+use crate::source::{self, BlockSource, Cancellable, FileSource};
 
 pub(super) fn recover(
-    mut reader: FileSource,
+    source: FileSource,
     name: &str,
     output_dir: &Path,
     reporter: &Reporter,
 ) -> io::Result<()> {
     // A second handle for saving, as the scan holds the first. Cloning
     // (rather than reopening) means one permission prompt, not two.
-    let mut saver = reader.try_clone()?;
+    let mut saver = Cancellable {
+        inner: source.try_clone()?,
+        cancel: reporter.cancel,
+    };
+    let mut reader = Cancellable {
+        inner: source,
+        cancel: reporter.cancel,
+    };
 
     let folder = output::create_scan_folder(output_dir, name)?;
     reporter.send(ScanUpdate::Started {
@@ -34,6 +40,9 @@ pub(super) fn recover(
 
     reporter.send(ScanUpdate::Stage("Looking for deleted files\u{2026}"));
     let volumes = fs::analyze(&mut reader).unwrap_or_default();
+    if let Some(warning) = existing_files_warning(&volumes) {
+        reporter.send(ScanUpdate::Warning(warning));
+    }
     let named_starts = recover_named(&mut saver, &volumes, &folder, reporter)?;
     if reporter.is_cancelled() {
         return Ok(());
@@ -50,11 +59,30 @@ pub(super) fn recover(
     )
 }
 
+/// Carving finds files that still exist as well as lost ones. Where we can't
+/// tell them apart, say so.
+fn existing_files_warning(volumes: &[Volume]) -> Option<String> {
+    let mut names: Vec<&str> = volumes
+        .iter()
+        .filter(|volume| volume.allocation.is_none())
+        .map(|volume| volume.filesystem)
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    (!names.is_empty()).then(|| {
+        format!(
+            "Reclaimer can\u{2019}t read this drive\u{2019}s {} file system, so some of these \
+             files may not be deleted.",
+            names.join(" and "),
+        )
+    })
+}
+
 /// Saves the deleted files the filesystem still lists, with their names and
 /// folders. Returns where on the source they start, so that carving doesn't
 /// report them twice.
 fn recover_named(
-    saver: &mut FileSource,
+    saver: &mut dyn BlockSource,
     volumes: &[Volume],
     scan_folder: &Path,
     reporter: &Reporter,
@@ -79,7 +107,7 @@ fn recover_named(
 
 /// Saves one file. `None` when its record points to nothing on the source.
 fn save_named(
-    saver: &mut FileSource,
+    saver: &mut dyn BlockSource,
     file: &DeletedFile,
     scan_folder: &Path,
 ) -> io::Result<Option<FoundFile>> {
@@ -111,8 +139,8 @@ fn save_named(
 /// ones already recovered by name, and space that belongs to files that still
 /// exist (those aren't lost).
 fn carve(
-    reader: &mut FileSource,
-    saver: &mut FileSource,
+    reader: &mut dyn BlockSource,
+    saver: &mut dyn BlockSource,
     volumes: &[Volume],
     named_starts: &HashSet<u64>,
     scan_folder: &Path,
@@ -125,44 +153,39 @@ fn carve(
             .any(|allocation| allocation.contains(offset))
     };
     let mut saved = 0_u32;
-    let mut save_error = None;
 
-    scanner::scan(reader, reporter.cancel, |event| match event {
-        ScanEvent::Progress { done, total } => {
-            reporter.send(ScanUpdate::Progress { done, total });
+    scanner::scan(reader, reporter.cancel, |event| {
+        let item = match event {
+            ScanEvent::Progress { done, total } => {
+                reporter.send(ScanUpdate::Progress { done, total });
+                return Ok(());
+            }
+            ScanEvent::Found(item) => item,
+        };
+        if named_starts.contains(&item.offset) || in_use(item.offset) {
+            return Ok(());
         }
-        ScanEvent::Found(item) if named_starts.contains(&item.offset) || in_use(item.offset) => {}
-        ScanEvent::Found(item) => {
-            let filename = format!("recovered_{}.{}", saved + 1, item.kind.ext);
-            let path = scan_folder.join(&filename);
-            let exported = match scanner::export(saver, &item, &path) {
-                Ok(exported) => exported,
-                Err(error) => {
-                    // Can't save (disk full, permissions): stop rather than
-                    // keep reporting files that aren't there.
-                    save_error.get_or_insert(error);
-                    reporter.cancel.store(true, Ordering::Relaxed);
-                    return;
-                }
-            };
-            saved += 1;
-            reporter.send(ScanUpdate::Found(FoundFile {
-                kind: item.kind.name.to_string(),
-                category: Category::from_ext(item.kind.ext),
-                extension: item.kind.ext.to_string(),
-                offset: Some(item.offset),
-                size: exported.len,
-                filename,
-                path,
-                complete: item.complete && exported.complete,
-                folder: None,
-                modified: None,
-                recently_deleted: false,
-            }));
-        }
-    })?;
-
-    save_error.map_or(Ok(()), |error| Err(could_not_save(error)))
+        let filename = format!("recovered_{}.{}", saved + 1, item.kind.ext);
+        let path = scan_folder.join(&filename);
+        // Can't save (disk full, permissions): stop rather than keep
+        // reporting files that aren't there.
+        let exported = scanner::export(saver, &item, &path).map_err(could_not_save)?;
+        saved += 1;
+        reporter.send(ScanUpdate::Found(FoundFile {
+            kind: item.kind.name.to_string(),
+            category: Category::from_ext(item.kind.ext),
+            extension: item.kind.ext.to_string(),
+            offset: Some(item.offset),
+            size: exported.len,
+            filename,
+            path,
+            complete: item.complete && exported.complete,
+            folder: None,
+            modified: None,
+            recently_deleted: false,
+        }));
+        Ok(())
+    })
 }
 
 fn could_not_save(error: io::Error) -> io::Error {

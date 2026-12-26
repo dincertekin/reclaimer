@@ -78,6 +78,8 @@ pub enum ScanUpdate {
     Found(FoundFile),
     /// What the scan is doing, in words.
     Stage(&'static str),
+    /// Something the user should know about the results.
+    Warning(String),
     Done,
     Error(String),
 }
@@ -107,6 +109,16 @@ impl Reporter<'_> {
 /// Recovers everything it can from `source` into a new folder inside
 /// `output_dir`. Returns early, without error, when cancelled.
 pub fn run(source: &Source, output_dir: &Path, reporter: &Reporter) -> io::Result<()> {
+    match recover(source, output_dir, reporter) {
+        // Stopping makes a read in progress fail.
+        Err(error) if error.kind() == io::ErrorKind::Interrupted && reporter.is_cancelled() => {
+            Ok(())
+        }
+        outcome => outcome,
+    }
+}
+
+fn recover(source: &Source, output_dir: &Path, reporter: &Reporter) -> io::Result<()> {
     match source {
         Source::Image(path) => drive::recover(
             FileSource::image(path)?,

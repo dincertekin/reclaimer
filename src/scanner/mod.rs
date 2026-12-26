@@ -34,11 +34,12 @@ pub enum ScanEvent {
     Found(Found),
 }
 
-/// Scans the whole source. Returns early, without error, when `cancel` is set.
+/// Scans the whole source. Returns early, without error, when `cancel` is
+/// set, and with the error when `emit` fails.
 pub fn scan(
     src: &mut dyn BlockSource,
     cancel: &AtomicBool,
-    mut emit: impl FnMut(ScanEvent),
+    mut emit: impl FnMut(ScanEvent) -> io::Result<()>,
 ) -> io::Result<()> {
     let total = src.size();
     let step = src.block_size();
@@ -72,7 +73,7 @@ pub fn scan(
                 len,
                 kind: carved.kind,
                 complete: carved.complete && len == carved.len,
-            }));
+            }))?;
             // Files start on block boundaries, so the next one can't begin
             // before the block after this file's last byte.
             next = (pos + len).next_multiple_of(step);
@@ -85,7 +86,7 @@ pub fn scan(
             emit(ScanEvent::Progress {
                 done: pos.min(total),
                 total,
-            });
+            })?;
         }
     }
     Ok(())
@@ -123,6 +124,7 @@ mod tests {
             if let ScanEvent::Found(f) = e {
                 found.push(f);
             }
+            Ok(())
         })
         .unwrap();
         found
@@ -197,7 +199,11 @@ mod tests {
     fn cancelled_scan_reports_nothing() {
         let mut image = samples::jpeg();
         let mut events = 0;
-        scan(&mut image, &AtomicBool::new(true), |_| events += 1).unwrap();
+        scan(&mut image, &AtomicBool::new(true), |_| {
+            events += 1;
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(events, 0);
     }
 
@@ -245,7 +251,7 @@ mod tests {
                 image.truncate(512 + rng.below(sample.len())); // cut off mid-file
             }
             rng.damage(&mut image[512..], sample.len());
-            let _ = scan(&mut image, &AtomicBool::new(false), |_| {});
+            let _ = scan(&mut image, &AtomicBool::new(false), |_| Ok(()));
         }
     }
 }

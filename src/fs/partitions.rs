@@ -2,7 +2,7 @@
 //! still common on SD cards) or GPT (modern) — but small cards and floppies
 //! are often formatted whole, with the filesystem starting at byte 0.
 
-use super::{is_boot_sector, le32, le64};
+use super::{is_boot_sector, le32, le64, unsupported};
 use crate::source::Window;
 use std::io;
 
@@ -14,7 +14,7 @@ pub fn find(w: &mut Window) -> io::Result<Vec<(u64, u64)>> {
     let Some(first) = w.array::<512>(0)? else {
         return Ok(Vec::new());
     };
-    if is_boot_sector(&first) {
+    if is_boot_sector(&first) || unsupported::detect(w, 0)?.is_some() {
         return Ok(vec![(0, size)]); // no partition table
     }
     if first[510..512] != [0x55, 0xAA] {

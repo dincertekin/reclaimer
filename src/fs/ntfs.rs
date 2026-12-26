@@ -18,6 +18,8 @@ const STANDARD_INFORMATION: u32 = 0x10;
 const FILE_NAME: u32 = 0x30;
 const DATA: u32 = 0x80;
 const END: u32 = 0xFFFF_FFFF;
+/// Attribute flags: any compression method, or encrypted.
+const COMPRESSED_OR_ENCRYPTED: u16 = 0x40FF;
 const ROOT: u64 = 5;
 const BITMAP: u64 = 6;
 const FIRST_USER_RECORD: u64 = 24; // 0–23 are NTFS's own files
@@ -34,7 +36,13 @@ type Run = (Option<u64>, u64);
 
 enum Data {
     Resident(Vec<u8>),
-    Runs { runs: Vec<Run>, size: u64 },
+    Runs {
+        runs: Vec<Run>,
+        size: u64,
+        /// Stored as is. Compressed or encrypted data is saved as it lies on
+        /// disk, so most programs can't open it.
+        plain: bool,
+    },
 }
 
 struct Record {
@@ -73,7 +81,7 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
     let first = mft
         .record_at(w, volume + le64(&b, 48) * cluster)?
         .ok_or(io::ErrorKind::InvalidData)?;
-    let Some(Data::Runs { runs, size }) = first.data else {
+    let Some(Data::Runs { runs, size, .. }) = first.data else {
         return Err(io::ErrorKind::InvalidData.into());
     };
     let extents = mft.extents(&runs);
@@ -90,7 +98,7 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
             continue;
         };
         if index == BITMAP
-            && let Some(Data::Runs { runs, size }) = &record.data
+            && let Some(Data::Runs { runs, size, .. }) = &record.data
         {
             bitmap = mft.read_runs(w, runs, (*size).min(MAX_BITMAP))?;
         }
@@ -138,11 +146,12 @@ pub fn read(w: &mut Window, volume: u64, len: u64) -> io::Result<Volume> {
                     modified,
                     intact: true,
                 },
-                Data::Runs { runs, size } => {
-                    let intact = runs.iter().all(|&(lcn, n)| match lcn {
-                        Some(lcn) => (lcn..lcn + n).all(|c| !allocation.is_used(c as usize)),
-                        None => true,
-                    });
+                Data::Runs { runs, size, plain } => {
+                    let intact = plain
+                        && runs.iter().all(|&(lcn, n)| match lcn {
+                            Some(lcn) => (lcn..lcn + n).all(|c| !allocation.is_used(c as usize)),
+                            None => true,
+                        });
                     DeletedFile {
                         name,
                         folder,
@@ -332,6 +341,7 @@ fn parse_record(rec: &[u8]) -> Option<Record> {
                     Some(Data::Runs {
                         runs: decode_runs(runlist),
                         size: le64(attr, 48),
+                        plain: le16(attr, 12) & COMPRESSED_OR_ENCRYPTED == 0,
                     })
                 } else {
                     None

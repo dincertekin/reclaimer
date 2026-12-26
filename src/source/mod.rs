@@ -10,6 +10,7 @@ pub use window::Window;
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub trait BlockSource {
     /// Total size in bytes.
@@ -90,6 +91,30 @@ impl BlockSource for FileSource {
     }
 }
 
+/// A source whose reads fail with `Interrupted` once `cancel` is set. A bad
+/// area can take thousands of slow reads, and stopping shouldn't wait for them.
+pub struct Cancellable<'a> {
+    pub inner: FileSource,
+    pub cancel: &'a AtomicBool,
+}
+
+impl BlockSource for Cancellable<'_> {
+    fn size(&self) -> u64 {
+        self.inner.size()
+    }
+
+    fn block_size(&self) -> u64 {
+        self.inner.block_size()
+    }
+
+    fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        self.inner.read_at(offset, buf)
+    }
+}
+
 #[cfg(unix)]
 fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
     std::os::unix::fs::FileExt::read_at(file, buf, offset)
@@ -121,8 +146,15 @@ pub struct Saved {
 
 /// Writes the pieces, in order, to a new file at `path`. Damage on the source
 /// makes the result incomplete. An error means that saving can't go on: the
-/// file can't be written, or the drive is gone.
+/// file can't be written, the drive is gone, or the scan was stopped. No
+/// half-written file is left behind then.
 pub fn save(src: &mut dyn BlockSource, pieces: &[Piece], path: &Path) -> io::Result<Saved> {
+    write_pieces(src, pieces, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(path);
+    })
+}
+
+fn write_pieces(src: &mut dyn BlockSource, pieces: &[Piece], path: &Path) -> io::Result<Saved> {
     let mut out = BufWriter::new(File::create(path)?);
     let mut window = Window::new(src);
     // A corrupt record can claim any size. No file is given more bytes than
