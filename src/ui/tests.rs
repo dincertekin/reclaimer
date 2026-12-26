@@ -77,6 +77,49 @@ fn scan_an_image_and_browse_the_results() {
     std::fs::remove_dir_all(output).unwrap();
 }
 
+/// In debug builds egui outlines a widget in red for one frame when its id
+/// changes but its place doesn't, which shows as a flash.
+fn assert_no_red_outline(harness: &Harness<'_, ReclaimerApp>, when: &str) {
+    for clipped in &harness.output().shapes {
+        if let egui::Shape::Rect(rect) = &clipped.shape {
+            assert_ne!(
+                rect.stroke.color,
+                egui::Color32::RED,
+                "{when}: red outline at {:?}",
+                rect.rect
+            );
+        }
+    }
+}
+
+#[test]
+fn switching_screens_does_not_flash() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let output = std::env::temp_dir().join(format!("reclaimer-flash-{}", std::process::id()));
+    let mut harness = Harness::builder()
+        .with_size(vec2(1080.0, 720.0))
+        .build_eframe(|cc| ReclaimerApp::new(cc, Some(root.join("testdata/photos.img"))));
+    harness.state_mut().output_dir = output.clone();
+    step_until(&mut harness, |app| app.drives_listed.is_some());
+
+    for _ in 0..2 {
+        let ctx = harness.ctx.clone();
+        harness.state_mut().start_scan(ctx);
+        for _ in 0..3 {
+            harness.step();
+            assert_no_red_outline(&harness, "starting a scan");
+        }
+        step_until(&mut harness, |app| app.phase == Phase::Done);
+        harness.state_mut().new_scan();
+        for _ in 0..3 {
+            harness.step();
+            assert_no_red_outline(&harness, "going back");
+        }
+    }
+
+    std::fs::remove_dir_all(output).unwrap();
+}
+
 #[test]
 fn welcome_until_a_source_is_chosen() {
     let mut harness = Harness::builder()

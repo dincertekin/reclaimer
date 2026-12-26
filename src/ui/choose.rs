@@ -48,7 +48,9 @@ impl ReclaimerApp {
     pub(super) fn choose_screen(&mut self, ui: &mut Ui) {
         let palette = colors(ui.ctx());
         let mut picked = None;
-        egui::Panel::left("sources")
+        // The same id as on the results screen: it's the same place in the
+        // window, and egui flashes a red outline in debug builds if ids differ.
+        egui::Panel::left("sidebar")
             .exact_size(SIDEBAR_WIDTH)
             .resizable(false)
             .frame(Frame::NONE.fill(palette.sidebar).inner_margin(Margin {
