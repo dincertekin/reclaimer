@@ -7,6 +7,10 @@
 //! - messages deleted for good, whose rows can still be read from the
 //!   database's free space (see `sqlite::deleted`).
 //!
+//! Messages rewrites a row when its message is delivered, read or edited,
+//! which leaves old copies of messages that still exist. Every message has a
+//! unique `guid`, which tells those copies apart from deleted messages.
+//!
 //! The text is in the `text` column, or on newer iOS versions only inside
 //! `attributedBody`, an archived NSAttributedString.
 
@@ -98,11 +102,24 @@ pub fn deleted_messages(db: Vec<u8>, wal: Option<&[u8]>) -> io::Result<Vec<Messa
             .filter(|r| r[rowid].as_int().is_some_and(|id| trashed.contains(&id)));
         found.extend(in_trash.filter_map(|r| read(r, true)));
     }
-    found.extend(
-        db.deleted_rows("message")?
-            .iter()
-            .filter_map(|r| read(&r.values, false)),
-    );
+    // Messages that still exist. One that was unsent keeps its row but loses
+    // its text, so an old copy of it is a deleted message.
+    let guid = messages.column("guid");
+    let id = |row: &[Value]| Some(row.get(guid?)?.as_text()?.to_string());
+    let mut known: HashSet<String> = messages
+        .rows
+        .iter()
+        .filter(|row| read(row, false).is_some())
+        .filter_map(|row| id(row))
+        .collect();
+    for row in db.deleted_rows("message")? {
+        let Some(message) = read(&row.values, false) else {
+            continue;
+        };
+        if id(&row.values).is_none_or(|id| known.insert(id)) {
+            found.push(message);
+        }
+    }
 
     found.sort_by_key(|m| m.sent.map(|s| s.local()));
     Ok(found)
@@ -187,11 +204,10 @@ pub fn document(device: &str, app: &str, messages: &[Message]) -> String {
     );
     if messages.iter().any(|message| message.recently_deleted) {
         out += "Messages marked (Recently Deleted) were still in that album. The others\n";
-        out += "were read from the database's free space: some may be cut short, and a\n";
+        out += "were read from the database's free space, and some may be cut short.\n";
     } else {
-        out += "They were read from the database's free space: some may be cut short, and a\n";
+        out += "They were read from the database's free space, and some may be cut short.\n";
     }
-    out += "message that was edited may also appear as it was before the edit.\n";
     for (contact, list) in by_contact {
         let _ = write!(out, "\n── {contact} ──\n\n");
         for m in list {
@@ -246,6 +262,22 @@ mod tests {
         assert_eq!(attributed_text(&blob), Some(long));
 
         assert_eq!(attributed_text(b"NSString\x01+\x30short"), None);
+    }
+
+    #[test]
+    fn damaged_databases_never_panic() {
+        let good = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/iphone-backups/00008110-000A1B2C3D4E5F6A/",
+            "3d/3d0d7e5fb2ce288813306e4d4636395e047a3d28"
+        ))
+        .unwrap();
+        let mut rng = crate::fuzz::Rng::new(0x5135_5DB0_0000_0001);
+        for _ in 0..crate::fuzz::rounds(200) {
+            let mut bytes = good.clone();
+            rng.damage(&mut bytes, good.len());
+            let _ = deleted_messages(bytes, None);
+        }
     }
 
     #[test]

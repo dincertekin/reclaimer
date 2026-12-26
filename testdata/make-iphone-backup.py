@@ -70,7 +70,7 @@ if os.path.exists(sms_db):
 s = sqlite3.connect(sms_db)
 s.execute("PRAGMA secure_delete = OFF")
 s.execute("CREATE TABLE handle (ROWID INTEGER PRIMARY KEY AUTOINCREMENT UNIQUE, id TEXT NOT NULL, service TEXT)")
-s.execute("CREATE TABLE message (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, text TEXT, handle_id INTEGER DEFAULT 0, attributedBody BLOB, date INTEGER, is_from_me INTEGER DEFAULT 0)")
+s.execute("CREATE TABLE message (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, text TEXT, handle_id INTEGER DEFAULT 0, attributedBody BLOB, date INTEGER, is_from_me INTEGER DEFAULT 0, date_read INTEGER DEFAULT 0)")
 s.execute("CREATE TABLE chat_recoverable_message_join (chat_id INTEGER, message_id INTEGER, delete_date INTEGER, PRIMARY KEY (chat_id, message_id))")
 s.execute("INSERT INTO handle VALUES (1, '+447700900123', 'iMessage'), (2, 'friend@example.com', 'iMessage')")
 def body(text):
@@ -88,8 +88,11 @@ messages = [
     (6, "Call me when you can", 2, None, 1793900300, 0),            # Recently Deleted
 ]
 for rowid, text, handle, attributed, when, me in messages:
-    s.execute("INSERT INTO message VALUES (?, ?, ?, ?, ?, ?, ?)", (rowid, f"GUID-{rowid}", text, handle, attributed, nanos(when), me))
+    s.execute("INSERT INTO message VALUES (?, ?, ?, ?, ?, ?, ?, 0)", (rowid, f"GUID-{rowid}", text, handle, attributed, nanos(when), me))
 s.execute("INSERT INTO chat_recoverable_message_join VALUES (1, 6, ?)", (nanos(1793900400),))
+s.commit()
+# Reading message 1 rewrites its row, which leaves an old copy in free space.
+s.execute("UPDATE message SET date_read = ? WHERE ROWID = 1", (nanos(1793900030),))
 s.commit()
 for rowid in (3, 4, 5):
     s.execute("DELETE FROM message WHERE ROWID = ?", (rowid,))

@@ -101,13 +101,13 @@ space free, and the row stays there until something new is written over it:
 Reclaimer leaves out every message still in the conversation and lists the
 rest, with their date and contact, in `Messages/Deleted Messages.txt`.
 Messages in **Recently Deleted** (iOS 16 and later) are included and marked.
+The phone rewrites a message when it's delivered or read, so old copies of
+messages that still exist are common. Reclaimer recognises them by the
+message's unique id and leaves them out.
 
 **Deleted WhatsApp messages in iPhone backups.** WhatsApp's database,
 `ChatStorage.sqlite`, is read the same way, into
-`WhatsApp/Deleted Messages.txt`. WhatsApp rewrites a message each time its
-status changes, so old copies of messages that still exist are common.
-Reclaimer recognises them by the message's unique id and leaves them out. On
-Android, WhatsApp's database can't be read over a cable and its backups are
+`WhatsApp/Deleted Messages.txt`. On Android, WhatsApp's database can't be read over a cable and its backups are
 encrypted.
 
 Apple's SQLite zeroes some deleted rows as it goes, and new messages reuse
