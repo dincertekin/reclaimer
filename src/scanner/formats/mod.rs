@@ -16,6 +16,7 @@ mod jpeg;
 mod pdf;
 mod png;
 mod sqlite;
+mod tiff;
 mod zip;
 
 /// What a carved file is.
@@ -96,7 +97,15 @@ pub const FORMATS: &[Format] = &[
         matches: isobmff::matches,
         carve: isobmff::carve,
         max_size: 8 * GB,
-        extensions: &["mp4", "mov", "m4v", "m4a", "heic", "heif", "avif", "3gp"],
+        extensions: &[
+            "mp4", "mov", "m4v", "m4a", "heic", "heif", "avif", "3gp", "cr3",
+        ],
+    },
+    Format {
+        matches: tiff::matches,
+        carve: tiff::carve,
+        max_size: GB,
+        extensions: &["tif", "tiff", "cr2", "nef", "arw", "dng"],
     },
     Format {
         matches: pdf::matches,
@@ -152,5 +161,6 @@ pub mod samples {
     pub use super::pdf::sample as pdf;
     pub use super::png::sample as png;
     pub use super::sqlite::sample as sqlite;
+    pub use super::tiff::sample as dng;
     pub use super::zip::sample as zip;
 }

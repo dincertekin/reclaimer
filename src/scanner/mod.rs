@@ -174,6 +174,7 @@ mod tests {
             samples::pdf(),
             samples::zip(),
             samples::sqlite(),
+            samples::dng(),
         ];
         let mut image = vec![0xAA; 512];
         for file in &files {
@@ -183,7 +184,10 @@ mod tests {
 
         let found = scan_all(image.clone());
         let names: Vec<_> = found.iter().map(|f| f.kind.name).collect();
-        assert_eq!(names, ["JPEG", "PNG", "GIF", "MP4", "PDF", "ZIP", "SQLite"]);
+        assert_eq!(
+            names,
+            ["JPEG", "PNG", "GIF", "MP4", "PDF", "ZIP", "SQLite", "DNG"]
+        );
         for (f, file) in found.iter().zip(&files) {
             assert!(f.complete, "{} incomplete", f.kind.name);
             assert_eq!(
@@ -240,6 +244,7 @@ mod tests {
             samples::png(),
             samples::sqlite(),
             samples::zip(),
+            samples::dng(),
         ];
         let mut rng = crate::fuzz::Rng::new(0xDEAD_BEEF_CAFE_F00D);
         for round in 0..crate::fuzz::rounds(700) {

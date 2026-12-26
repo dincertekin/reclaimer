@@ -1,4 +1,4 @@
-//! ISO base media files — MP4, MOV, HEIC, AVIF, 3GP — are a flat list of
+//! ISO base media files — MP4, MOV, HEIC, AVIF, 3GP, Canon's CR3 — are a flat list of
 //! "boxes": 4-byte size + 4-byte type. We hop box to box; the file ends where
 //! the next thing is not a box. The brand in the first box (`ftyp`) says
 //! which flavour it is.
@@ -29,6 +29,11 @@ const M4A: Kind = Kind {
 const GP3: Kind = Kind {
     name: "3GP",
     ext: "3gp",
+};
+
+const CR3: Kind = Kind {
+    name: "CR3",
+    ext: "cr3",
 };
 
 /// Box types that may appear at the top level of a file.
@@ -103,6 +108,7 @@ fn kind_for_brand(brand: &[u8]) -> Kind {
         b"heic" | b"heix" | b"heim" | b"heis" | b"hevc" | b"hevx" | b"mif1" | b"msf1" => HEIC,
         b"avif" | b"avis" => AVIF,
         b"M4A " => M4A,
+        b"crx " => CR3,
         b"3gp4" | b"3gp5" | b"3gp6" | b"3g2a" => GP3,
         _ => MP4,
     }
