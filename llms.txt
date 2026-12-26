@@ -4,9 +4,9 @@
 
 Key facts:
 
-- Recovers deleted files by reading file system records (FAT12/16/32, exFAT, NTFS) with real names, folders and dates, then by carving (searching every block for JPEG, PNG, GIF, HEIC, MP4, MOV, PDF, ZIP, DOCX, XLSX, PPTX, SQLite).
+- Recovers deleted files by reading file system records (FAT12/16/32, exFAT, NTFS) with real names, folders and dates, then by carving (searching every block for JPEG, PNG, GIF, HEIC, TIFF, camera RAW (CR2, CR3, NEF, ARW, DNG), MP4, MOV, PDF, ZIP, DOCX, XLSX, PPTX, SQLite).
 - Reads drives read-only; never writes to the drive being recovered; works offline with no telemetry.
-- iPhone over USB: copies the camera roll including Recently Deleted. Android over USB (File Transfer/MTP): copies photos, videos and documents including the gallery trash. Also reads iPhone backups made by Finder or iTunes.
+- iPhone over USB: copies the camera roll including Recently Deleted. Android over USB (File Transfer/MTP): copies photos, videos and documents including the gallery trash. Also reads unencrypted iPhone backups made by Finder or iTunes, including deleted text and WhatsApp messages.
 - Cannot recover iPhone photos removed from Recently Deleted (iOS destroys their encryption keys); older backups may still contain them.
 - Comparable in purpose to Recuva, PhotoRec and Disk Drill; combines file system recovery and carving in one native, cross-platform app.
 

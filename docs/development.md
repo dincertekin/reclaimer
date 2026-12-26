@@ -34,12 +34,13 @@ src/
 │   ├── mod.rs           # BlockSource trait, FileSource, Piece + save()
 │   ├── window.rs        # read-ahead buffer: few large aligned reads
 │   └── drives/          # list and open physical drives: macos.rs, windows.rs, linux.rs
-├── fs/                  # deleted files by name: partitions, fat, exfat, ntfs
+├── fs/                  # deleted files by name: partitions, fat, exfat, ntfs;
+│                        # unsupported.rs names the file systems we can't read
 ├── scanner/
 │   ├── mod.rs           # carving: scan() finds files by content
 │   └── formats/         # one carver per format; FORMATS table in mod.rs
 ├── phone/               # iphone_usb.rs, android.rs (cable), iphone.rs (backups),
-│                        # messages.rs (deleted messages in a backup)
+│                        # messages.rs, whatsapp.rs (deleted messages in a backup)
 ├── sqlite/
 │   ├── mod.rs           # small read-only SQLite reader, with write-ahead logs
 │   ├── record.rs        # decoding a row's bytes
@@ -96,7 +97,7 @@ itself:
 | FAT32 volume | the `fatfs` crate, at test time | — |
 | NTFS volume | built by hand in the tests (nothing here can format NTFS) | — |
 | `testdata/sqlite-*.db`: a table tree, a write-ahead log, deleted rows | SQLite | `testdata/make-sqlite.py` |
-| `photo.heic` | `sips` | — |
+| `photo.heic`, `photo.tif` | `sips` | — |
 | `testdata/iphone-backups/` | Python, in Finder's backup layout | `testdata/make-iphone-backup.py` |
 
 Parsers must never crash on damaged data. The `never_panic` tests damage
