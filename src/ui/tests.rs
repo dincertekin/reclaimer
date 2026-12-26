@@ -167,6 +167,49 @@ fn assert_no_red_outline(harness: &Harness<'_, ReclaimerApp>, when: &str) {
 }
 
 #[test]
+fn scrolling_does_not_flash() {
+    use super::view::ViewMode;
+    let mut harness = Harness::builder()
+        .with_size(vec2(1080.0, 720.0))
+        .build_eframe(|cc| ReclaimerApp::new(cc, None));
+    let app = harness.state_mut();
+    app.found = (0..200)
+        .map(|i| FoundFile {
+            kind: "ZIP".into(),
+            extension: "zip".into(),
+            offset: None,
+            size: i,
+            filename: format!("file {i}.zip"),
+            path: PathBuf::new(),
+            category: Category::Other,
+            complete: true,
+            folder: None,
+            modified: None,
+            recently_deleted: false,
+        })
+        .collect();
+    app.phase = Phase::Done;
+    app.view_mode = ViewMode::List;
+    harness.run_steps(3);
+    assert!(harness.query_by_label("file 0.zip").is_some());
+
+    harness.event(egui::Event::PointerMoved(egui::pos2(600.0, 400.0)));
+    // Two rows of 40 points per frame. After a few frames of easing in, each
+    // row lands exactly where another one was.
+    for _ in 0..20 {
+        harness.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, -80.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+        assert_no_red_outline(&harness, "scrolling");
+    }
+    assert!(harness.query_by_label("file 0.zip").is_none(), "scrolled");
+}
+
+#[test]
 fn switching_screens_does_not_flash() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let output = std::env::temp_dir().join(format!("reclaimer-flash-{}", std::process::id()));
@@ -174,6 +217,11 @@ fn switching_screens_does_not_flash() {
         .with_size(vec2(1080.0, 720.0))
         .build_eframe(|cc| ReclaimerApp::new(cc, Some(root.join("testdata/photos.img"))));
     harness.state_mut().output_dir = output.clone();
+    // Off in the app, because of scrolling, but right about this.
+    #[cfg(debug_assertions)]
+    harness
+        .ctx
+        .all_styles_mut(|style| style.debug.warn_if_rect_changes_id = true);
     step_until(&mut harness, |app| app.drives_listed.is_some());
 
     for _ in 0..2 {

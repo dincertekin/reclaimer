@@ -178,6 +178,12 @@ fn style(theme: Theme, palette: &Palette) -> egui::Style {
     };
     v.window_stroke = Stroke::new(1.0_f32, palette.line);
     v.menu_corner_radius = CornerRadius::same(RADIUS);
+    // A debug check that outlines a widget in red when another one takes its
+    // place. Scrolling by whole rows does exactly that, so lists would flash.
+    #[cfg(debug_assertions)]
+    {
+        style.debug.warn_if_rect_changes_id = false;
+    }
     style.spacing.item_spacing = Vec2::new(8.0, 8.0);
     style.spacing.button_padding = Vec2::new(12.0, 6.0);
     style.spacing.menu_margin = egui::Margin::same(6);
