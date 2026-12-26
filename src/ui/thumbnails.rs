@@ -307,7 +307,7 @@ mod system {
                 .ok()?;
             let frame = decoder.GetFrame(0).ok()?;
             let (mut w, mut h) = (0u32, 0u32);
-            frame.GetSize(&mut w, &mut h).ok()?;
+            frame.GetSize(&raw mut w, &raw mut h).ok()?;
             if w == 0 || h == 0 {
                 return None;
             }
@@ -391,7 +391,7 @@ mod system {
                 )
                 .ok()?;
             let (mut width, mut height) = (0_u32, 0_u32);
-            converter.GetSize(&mut width, &mut height).ok()?;
+            converter.GetSize(&raw mut width, &raw mut height).ok()?;
             if width == 0 || height == 0 {
                 return None;
             }

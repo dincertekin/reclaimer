@@ -1,7 +1,7 @@
 //! The whole visual language in one place, in the manner of a native
-//! desktop utility: a gray sidebar beside the content area, the system's own
-//! typeface, and one blue accent kept for what matters: the main action, the
-//! current filter and the selection. Everything else is text colour and
+//! desktop utility: a gray sidebar beside the content area, one very legible
+//! typeface in five sizes, and one blue accent kept for what matters: the main
+//! action, the current filter and the selection. Everything else is text colour and
 //! grays. Light or dark follows the system.
 
 mod controls;
@@ -11,7 +11,7 @@ pub use controls::{
     badge, link, menu_item, menu_separator, play_mark, primary_button, ring, secondary_button,
     styled, text_truncated,
 };
-pub use fonts::{regular, semibold};
+pub use fonts::{BODY, HEADING, HERO, SMALL, TITLE, regular, semibold};
 
 use eframe::egui::{self, Color32, CornerRadius, Stroke, Theme, Vec2};
 

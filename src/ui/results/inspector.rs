@@ -13,8 +13,8 @@ use crate::ui::ReclaimerApp;
 use crate::ui::desktop::{FILE_MANAGER, reveal};
 use crate::ui::format::{format_count, format_date};
 use crate::ui::theme::{
-    RADIUS, badge, colors, play_mark, primary_button, regular, secondary_button, semibold, styled,
-    text_truncated,
+    BODY, HEADING, RADIUS, SMALL, badge, colors, play_mark, primary_button, regular,
+    secondary_button, semibold, styled, text_truncated,
 };
 use crate::ui::thumbnails;
 
@@ -29,7 +29,7 @@ impl ReclaimerApp {
 
         self.preview(ui, &file);
         ui.add_space(14.0);
-        ui.add(egui::Label::new(styled(&file.filename, semibold(16.0), palette.text)).wrap());
+        ui.add(egui::Label::new(styled(&file.filename, semibold(HEADING), palette.text)).wrap());
         let (label, bg, fg) = state_badge(file.complete, palette);
         let (badge_rect, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
         badge(
@@ -51,7 +51,7 @@ impl ReclaimerApp {
             } else {
                 "Only part of this file was found. It may open with pieces missing."
             };
-            ui.label(styled(why, regular(12.0), palette.text_secondary));
+            ui.label(styled(why, regular(SMALL), palette.text_secondary));
         }
 
         ui.add_space(18.0);
@@ -138,7 +138,7 @@ fn details(ui: &mut Ui, file: &FoundFile) {
             row.left_center(),
             Align2::LEFT_CENTER,
             label,
-            regular(13.0),
+            regular(BODY),
             palette.text_secondary,
         );
         let room = width - label_rect.width() - 16.0;
@@ -147,7 +147,7 @@ fn details(ui: &mut Ui, file: &FoundFile) {
             row.right_center(),
             Align2::RIGHT_CENTER,
             &value,
-            regular(13.0),
+            regular(BODY),
             palette.text,
             room,
         );

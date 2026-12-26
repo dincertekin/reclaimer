@@ -7,7 +7,7 @@ use eframe::egui::{
 
 use super::format::format_count;
 use super::icons::{self, Icon};
-use super::theme::{colors, regular, semibold, styled, text_truncated};
+use super::theme::{BODY, SMALL, colors, regular, semibold, styled, text_truncated};
 
 pub const SIDEBAR_WIDTH: f32 = 232.0;
 
@@ -17,7 +17,7 @@ pub fn section_label(ui: &mut Ui, text: &str) {
     ui.add_space(2.0);
     ui.horizontal(|ui| {
         ui.add_space(8.0);
-        ui.label(styled(text, semibold(11.0), palette.text_secondary));
+        ui.label(styled(text, semibold(SMALL), palette.text_secondary));
     });
     ui.add_space(2.0);
 }
@@ -102,9 +102,9 @@ pub fn sidebar_row(
         }
     }
     let font = if style == RowStyle::Source {
-        semibold(13.0)
+        semibold(BODY)
     } else {
-        regular(13.0)
+        regular(BODY)
     };
     let count_w = match count {
         Some(count) => {
@@ -112,7 +112,7 @@ pub fn sidebar_row(
                 rect.right_center() - vec2(10.0, 0.0),
                 Align2::RIGHT_CENTER,
                 format_count(count),
-                regular(12.0),
+                regular(SMALL),
                 sub,
             );
             r.width() + 8.0

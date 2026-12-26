@@ -261,7 +261,7 @@ fn welcome_until_a_source_is_chosen() {
 /// Regenerates the README screenshots at Retina scale (1080×720 points):
 /// `RECLAIMER_README_SHOTS=.github/assets cargo test readme_screenshots -- --ignored`
 #[test]
-#[ignore]
+#[ignore = "remakes the README screenshots"]
 fn readme_screenshots() {
     use crate::phone::{Phone, PhoneKind, PhoneStatus};
     use crate::scanner::samples;

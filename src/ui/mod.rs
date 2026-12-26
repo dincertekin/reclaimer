@@ -14,6 +14,8 @@ mod choose;
 mod desktop;
 mod format;
 mod icons;
+#[cfg(target_os = "macos")]
+mod menu;
 mod results;
 mod scan;
 mod sidebar;
@@ -108,6 +110,9 @@ pub struct ReclaimerApp {
     // Native dialogs run on their own threads so the window stays live.
     image_rx: Option<mpsc::Receiver<Option<PathBuf>>>,
     folder_rx: Option<mpsc::Receiver<Option<PathBuf>>>,
+
+    #[cfg(target_os = "macos")]
+    menu: Option<menu::Menu>,
 }
 
 impl ReclaimerApp {
@@ -157,7 +162,16 @@ impl ReclaimerApp {
             thumbnails: Thumbnails::new(&cc.egui_ctx),
             image_rx: None,
             folder_rx: None,
+            #[cfg(target_os = "macos")]
+            menu: None,
         }
+    }
+
+    /// Puts Reclaimer's own menus in the menu bar. Tests don't have one.
+    #[cfg(target_os = "macos")]
+    pub fn with_menu_bar(mut self, ctx: &egui::Context) -> Self {
+        self.menu = menu::install(ctx);
+        self
     }
 
     // ── Actions ────────────────────────────────────────────────────────────
@@ -272,6 +286,8 @@ impl ReclaimerApp {
     /// Takes in whatever the background threads have sent since last frame.
     fn poll(&mut self, ctx: &egui::Context) {
         self.thumbnails.poll(ctx);
+        #[cfg(target_os = "macos")]
+        self.poll_menu(ctx);
         if self.phase == Phase::Choose {
             self.poll_dropped_file(ctx);
             self.refresh_drives(ctx);
@@ -451,7 +467,7 @@ fn paint_drop_hint(ctx: &egui::Context) {
         window.center(),
         egui::Align2::CENTER_CENTER,
         "Drop to scan this disk image",
-        theme::semibold(20.0),
+        theme::semibold(theme::TITLE),
         palette.text,
     );
 }

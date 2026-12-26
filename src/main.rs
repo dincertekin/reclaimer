@@ -23,7 +23,7 @@ fn main() -> eframe::Result<()> {
         println!("{}", phone::diagnose());
         match source::drives::list() {
             Ok(drives) => drives.iter().for_each(|d| {
-                println!("Drive: {} ({}, {} bytes)", d.name, d.path.display(), d.size)
+                println!("Drive: {} ({}, {} bytes)", d.name, d.path.display(), d.size);
             }),
             Err(e) => println!("Drives: listing failed ({e})"),
         }
@@ -59,7 +59,10 @@ fn main() -> eframe::Result<()> {
         Box::new(|cc| {
             // `reclaimer card.img` opens that image, ready to scan.
             let image = std::env::args_os().nth(1).map(std::path::PathBuf::from);
-            Ok(Box::new(ui::ReclaimerApp::new(cc, image)))
+            let app = ui::ReclaimerApp::new(cc, image);
+            #[cfg(target_os = "macos")]
+            let app = app.with_menu_bar(&cc.egui_ctx);
+            Ok(Box::new(app))
         }),
     )
 }

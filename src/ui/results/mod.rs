@@ -19,7 +19,9 @@ use crate::media;
 use crate::recovery::FoundFile;
 use crate::ui::icons::{self, Icon};
 use crate::ui::sidebar::SIDEBAR_WIDTH;
-use crate::ui::theme::{Palette, TITLEBAR_HEIGHT, colors, play_mark, regular, semibold, styled};
+use crate::ui::theme::{
+    BODY, HEADING, Palette, SMALL, TITLEBAR_HEIGHT, colors, play_mark, regular, semibold, styled,
+};
 use crate::ui::thumbnails;
 use crate::ui::view::ViewMode;
 use crate::ui::{Phase, ReclaimerApp};
@@ -146,10 +148,10 @@ impl ReclaimerApp {
         };
         ui.add_space((ui.available_height() / 2.0 - 60.0).max(40.0));
         ui.vertical_centered(|ui| {
-            ui.label(styled(title, semibold(17.0), palette.text));
+            ui.label(styled(title, semibold(HEADING), palette.text));
             if !hint.is_empty() {
                 ui.add_space(4.0);
-                ui.label(styled(hint, regular(14.0), palette.text_secondary));
+                ui.label(styled(hint, regular(BODY), palette.text_secondary));
             }
         });
     }
@@ -191,7 +193,7 @@ fn file_glyph(ui: &Ui, rect: Rect, file: &FoundFile, scale: f32) {
         icon_rect.center_bottom() + vec2(0.0, side * 0.25),
         Align2::CENTER_TOP,
         file.extension.to_uppercase(),
-        semibold((side * 0.22).clamp(10.0, 14.0)),
+        semibold((side * 0.22).clamp(SMALL, BODY)),
         palette.text_secondary,
     );
 }

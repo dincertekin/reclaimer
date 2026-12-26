@@ -5,7 +5,7 @@ use eframe::egui::{
     StrokeKind, Ui, Vec2, vec2,
 };
 
-use super::{PLAY_FILL, PLAY_TRIANGLE, RADIUS, colors, regular, semibold};
+use super::{BODY, PLAY_FILL, PLAY_TRIANGLE, RADIUS, SMALL, colors, regular, semibold};
 use crate::ui::icons::{self, Icon};
 
 /// The one blue button per screen.
@@ -59,7 +59,7 @@ fn button(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         label,
-        semibold(14.0),
+        semibold(BODY),
         text,
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
@@ -92,7 +92,7 @@ pub fn menu_item(ui: &mut Ui, label: &str, checked: bool) -> Response {
         egui::pos2(rect.left() + 32.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
-        regular(14.0),
+        regular(BODY),
         palette.text,
     );
     response.widget_info(|| {
@@ -162,7 +162,7 @@ pub fn badge(
 ) -> Rect {
     let galley = ui
         .painter()
-        .layout_no_wrap(text.into(), semibold(11.0), color);
+        .layout_no_wrap(text.into(), semibold(SMALL), color);
     let rect = align.anchor_size(pos, galley.size() + Vec2::new(16.0, 6.0));
     ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
     ui.painter()

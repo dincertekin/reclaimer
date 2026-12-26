@@ -9,7 +9,7 @@ use super::{PADDING, state_badge};
 use crate::ui::ReclaimerApp;
 use crate::ui::format::{format_date, format_size};
 use crate::ui::icons;
-use crate::ui::theme::{badge, colors, regular, semibold, text_truncated};
+use crate::ui::theme::{BODY, SMALL, badge, colors, regular, semibold, text_truncated};
 use crate::ui::view::{Sort, SortKey};
 
 const ROW_HEIGHT: f32 = 40.0;
@@ -50,19 +50,26 @@ impl Column {
     }
 
     /// Which columns fit in `width`, and how wide each is. Kind, then the
-    /// folder, then the date give way first when the window is narrow.
+    /// folder, then the date give way first when the window is narrow. In the
+    /// smallest window only the name fits; the details beside it show the rest.
     fn layout(width: f32) -> Vec<(Column, f32)> {
         let mut fixed = vec![
             (Column::Kind, 80.0),
             (Column::Folder, 160.0),
-            (Column::Date, 150.0),
+            (Column::Date, 176.0),
             (Column::Size, 72.0),
             (Column::State, 76.0),
         ];
         let used =
             |fixed: &[(Column, f32)]| 2.0 * PADDING + 40.0 + fixed.iter().map(|c| c.1).sum::<f32>();
-        for optional in [Column::Kind, Column::Folder, Column::Date] {
-            if width - used(&fixed) >= 170.0 {
+        for (optional, name_needs) in [
+            (Column::Kind, 170.0),
+            (Column::Folder, 170.0),
+            (Column::Date, 170.0),
+            (Column::State, 120.0),
+            (Column::Size, 120.0),
+        ] {
+            if width - used(&fixed) >= name_needs {
                 break;
             }
             fixed.retain(|c| c.0 != optional);
@@ -155,7 +162,7 @@ impl ReclaimerApp {
                 cell.left_center(),
                 Align2::LEFT_CENTER,
                 &text,
-                semibold(12.0),
+                semibold(SMALL),
                 color,
                 w - 8.0,
             );
@@ -223,7 +230,7 @@ impl ReclaimerApp {
                         at,
                         Align2::LEFT_CENTER,
                         &file.filename,
-                        regular(13.0),
+                        regular(BODY),
                         text,
                         room,
                     );
@@ -234,7 +241,7 @@ impl ReclaimerApp {
                         at,
                         Align2::LEFT_CENTER,
                         &file.kind,
-                        regular(13.0),
+                        regular(BODY),
                         sub,
                         room,
                     );
@@ -246,17 +253,14 @@ impl ReclaimerApp {
                         at,
                         Align2::LEFT_CENTER,
                         folder,
-                        regular(13.0),
+                        regular(BODY),
                         sub,
                         room,
                     );
                 }
                 Column::Date => {
-                    let date = file
-                        .modified
-                        .map(format_date)
-                        .unwrap_or_else(|| "\u{2014}".into());
-                    text_truncated(ui, at, Align2::LEFT_CENTER, &date, regular(13.0), sub, room);
+                    let date = file.modified.map_or_else(|| "\u{2014}".into(), format_date);
+                    text_truncated(ui, at, Align2::LEFT_CENTER, &date, regular(BODY), sub, room);
                 }
                 Column::Size => {
                     text_truncated(
@@ -264,7 +268,7 @@ impl ReclaimerApp {
                         at,
                         Align2::LEFT_CENTER,
                         &format_size(file.size),
-                        regular(13.0),
+                        regular(BODY),
                         sub,
                         room,
                     );
@@ -281,5 +285,20 @@ impl ReclaimerApp {
             }
         }
         response.on_hover_cursor(CursorIcon::PointingHand)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns_never_run_past_the_edge() {
+        for width in 220..1600_u16 {
+            let width = f32::from(width);
+            let columns = Column::layout(width);
+            let total: f32 = columns.iter().map(|column| column.1).sum();
+            assert!(total + 2.0 * PADDING <= width + 0.01, "{width}: {total}");
+        }
     }
 }

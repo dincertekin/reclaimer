@@ -11,7 +11,8 @@ use super::format::{format_day, format_size, pretty_path};
 use super::icons::{self, Icon};
 use super::sidebar::{Lead, RowStyle, SIDEBAR_WIDTH, section_label, sidebar_row};
 use super::theme::{
-    MARGIN, RADIUS, TITLEBAR_HEIGHT, colors, link, primary_button, regular, semibold, styled,
+    BODY, HEADING, HERO, MARGIN, RADIUS, SMALL, TITLEBAR_HEIGHT, colors, link, primary_button,
+    regular, semibold, styled,
 };
 use crate::recovery::Source;
 
@@ -239,11 +240,11 @@ impl ReclaimerApp {
         let (mark, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
         icons::logo(ui.painter(), mark);
         ui.add_space(22.0);
-        ui.label(styled("Recover your files.", semibold(30.0), palette.text));
+        ui.label(styled("Recover your files.", semibold(HERO), palette.text));
         ui.add_space(2.0);
         ui.label(styled(
             "Choose where they were lost, on the left.",
-            regular(16.0),
+            regular(HEADING),
             palette.text_secondary,
         ));
         ui.add_space(36.0);
@@ -292,11 +293,11 @@ impl ReclaimerApp {
             palette.accent,
         );
         ui.add_space(18.0);
-        ui.add(egui::Label::new(styled(name, semibold(26.0), palette.text)).truncate());
+        ui.add(egui::Label::new(styled(name, semibold(HERO), palette.text)).truncate());
         ui.add_space(2.0);
-        ui.label(styled(detail, regular(14.0), palette.text_secondary));
+        ui.label(styled(detail, regular(BODY), palette.text_secondary));
         ui.add_space(20.0);
-        ui.add(egui::Label::new(styled(about, regular(14.0), palette.text)).wrap());
+        ui.add(egui::Label::new(styled(about, regular(BODY), palette.text)).wrap());
         ui.add_space(28.0);
 
         let encrypted = matches!(source, Source::Backup(backup) if backup.encrypted);
@@ -309,7 +310,7 @@ impl ReclaimerApp {
         ui.add_space(12.0);
         ui.label(styled(
             "Reclaimer only reads it. Nothing on it is changed.",
-            regular(12.0),
+            regular(SMALL),
             palette.text_secondary,
         ));
         self.error_box(ui);
@@ -322,7 +323,7 @@ impl ReclaimerApp {
             egui::TextEdit::singleline(&mut self.password)
                 .password(true)
                 .hint_text("Backup password")
-                .font(regular(14.0))
+                .font(regular(BODY))
                 .desired_width(260.0)
                 .margin(Margin::symmetric(12, 9)),
         );
@@ -330,7 +331,7 @@ impl ReclaimerApp {
         ui.add_space(6.0);
         ui.label(styled(
             "The one set in Finder or iTunes, not the iPhone\u{2019}s passcode.",
-            regular(12.0),
+            regular(SMALL),
             palette.text_secondary,
         ));
         ui.add_space(20.0);
@@ -346,7 +347,7 @@ impl ReclaimerApp {
             .corner_radius(CornerRadius::same(RADIUS))
             .inner_margin(Margin::symmetric(16, 12))
             .show(ui, |ui| {
-                ui.add(egui::Label::new(styled(error, regular(14.0), palette.text)).wrap());
+                ui.add(egui::Label::new(styled(error, regular(BODY), palette.text)).wrap());
             });
     }
 
@@ -359,19 +360,19 @@ impl ReclaimerApp {
         );
         let text_w = ui
             .painter()
-            .layout_no_wrap(text.clone(), regular(13.0), palette.text_secondary)
+            .layout_no_wrap(text.clone(), regular(BODY), palette.text_secondary)
             .size()
             .x;
         let link_w = ui
             .painter()
-            .layout_no_wrap("Change\u{2026}".into(), semibold(13.0), palette.text)
+            .layout_no_wrap("Change\u{2026}".into(), semibold(BODY), palette.text)
             .size()
             .x;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             ui.add_space(((ui.available_width() - text_w - link_w - 8.0) / 2.0).max(0.0));
-            ui.label(styled(text, regular(13.0), palette.text_secondary));
-            if link(ui, "Change\u{2026}", 13.0).clicked() {
+            ui.label(styled(text, regular(BODY), palette.text_secondary));
+            if link(ui, "Change\u{2026}", BODY).clicked() {
                 self.choose_output_folder();
             }
         });
@@ -463,8 +464,8 @@ fn tip(ui: &mut Ui, icon: Icon, title: &str, body: &str) {
         );
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(styled(title, semibold(14.0), palette.text));
-            ui.add(egui::Label::new(styled(body, regular(13.0), palette.text_secondary)).wrap());
+            ui.label(styled(title, semibold(BODY), palette.text));
+            ui.add(egui::Label::new(styled(body, regular(BODY), palette.text_secondary)).wrap());
         });
     });
 }

@@ -54,8 +54,9 @@ src/
     ├── scan.rs          # starts and stops the scan thread
     ├── choose.rs        # screen 1: pick a drive, phone, backup or disk image
     ├── results/         # screen 2: sidebar, toolbar, list, grid, inspector
-    ├── theme/           # the design system: colours, system fonts, controls
+    ├── theme/           # the design system: colours, font and text sizes, controls
     ├── sidebar.rs       # the sidebar rows both screens share
+    ├── menu.rs          # macOS: the menu bar and the About window
     ├── icons.rs         # Phosphor icons and the Reclaimer mark
     ├── thumbnails.rs    # background thumbnails with a capped cache
     ├── view.rs          # filters, sorting, list or grid
@@ -71,6 +72,7 @@ src/
 | `eframe` + `egui` | GUI: immediate-mode, pure Rust, no web technology |
 | `egui-phosphor` | [Phosphor](https://phosphoricons.com) icons, as a font |
 | `rfd` | Native file and folder pickers |
+| `objc2`, `objc2-app-kit`, `objc2-foundation` | The macOS menu bar |
 | `open` | Opens recovered files with the default app |
 | `image` | App icon and thumbnails (PNG, JPEG, GIF); HEIC, AVIF and RAW thumbnails come from the system (`sips` on macOS, WIC on Windows, `heif-convert` on Linux), and so do video thumbnails (Quick Look, Explorer, `ffmpegthumbnailer`) |
 | `plist`, `libc` | iPhone backups, `diskutil` output; disk ioctls, `authopen`, local time |

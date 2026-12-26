@@ -10,7 +10,7 @@ use crate::ui::format::{format_count, format_remaining, plural};
 use crate::ui::icons::Icon;
 use crate::ui::sidebar::{Lead, RowStyle, section_label, sidebar_row};
 use crate::ui::theme::{
-    RADIUS, TITLEBAR_HEIGHT, colors, regular, secondary_button, semibold, styled,
+    BODY, RADIUS, SMALL, TITLEBAR_HEIGHT, colors, regular, secondary_button, semibold, styled,
 };
 use crate::ui::view::Filter;
 use crate::ui::{Phase, ReclaimerApp};
@@ -108,7 +108,7 @@ impl ReclaimerApp {
                     (false, false, true) => "Scan not finished",
                     (false, false, false) => "Scan complete",
                 };
-                ui.label(styled(title, semibold(13.0), palette.text));
+                ui.label(styled(title, semibold(BODY), palette.text));
 
                 let shown = if scanning || self.stopped || failed {
                     fraction as f32
@@ -144,9 +144,9 @@ impl ReclaimerApp {
                 } else {
                     plural(n, "file recovered", "files recovered")
                 };
-                ui.label(styled(detail, regular(12.0), palette.text_secondary));
+                ui.label(styled(detail, regular(SMALL), palette.text_secondary));
                 for message in self.error.iter().chain(&self.warnings) {
-                    ui.add(egui::Label::new(styled(message, regular(12.0), palette.text)).wrap());
+                    ui.add(egui::Label::new(styled(message, regular(SMALL), palette.text)).wrap());
                 }
 
                 ui.add_space(2.0);

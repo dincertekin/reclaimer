@@ -5,7 +5,7 @@ use eframe::egui::{self, Align2, CursorIcon, Rect, ScrollArea, Sense, Ui, vec2};
 use super::{PADDING, state_badge};
 use crate::ui::ReclaimerApp;
 use crate::ui::format::{format_day, format_size};
-use crate::ui::theme::{RADIUS, badge, colors, regular, ring, text_truncated};
+use crate::ui::theme::{BODY, RADIUS, SMALL, badge, colors, regular, ring, text_truncated};
 
 const TILE_MIN_WIDTH: f32 = 150.0;
 const TILE_GAP: f32 = 16.0;
@@ -94,7 +94,7 @@ impl ReclaimerApp {
             text_top,
             Align2::LEFT_TOP,
             &file.filename,
-            regular(13.0),
+            regular(BODY),
             palette.text,
             w - 4.0,
         );
@@ -107,7 +107,7 @@ impl ReclaimerApp {
             text_top + vec2(0.0, 19.0),
             Align2::LEFT_TOP,
             &detail,
-            regular(12.0),
+            regular(SMALL),
             palette.text_secondary,
             w - 4.0,
         );

@@ -9,7 +9,8 @@ use crate::ui::desktop::FILE_MANAGER;
 use crate::ui::format::{format_size, plural, pretty_path};
 use crate::ui::icons::{self, Icon};
 use crate::ui::theme::{
-    colors, menu_item, menu_separator, primary_button, regular, semibold, styled,
+    BODY, HEADING, SMALL, colors, menu_item, menu_separator, primary_button, regular, semibold,
+    styled,
 };
 use crate::ui::view::{Sort, SortKey, ViewMode};
 use crate::ui::{Phase, ReclaimerApp};
@@ -24,15 +25,21 @@ impl ReclaimerApp {
             let title = if n == 0 && scanning {
                 format!(
                     "Scanning {}",
-                    self.source.as_ref().map(Source::name).unwrap_or_default()
+                    self.source.as_ref().map_or_default(Source::name)
                 )
             } else {
                 self.filter.label().to_string()
             };
-            ui.label(styled(title, semibold(15.0), palette.text));
-            if n > 0 {
+            // The sidebar shows the filter too, so in a narrow window its name
+            // here makes way for the controls.
+            let room = ui.available_width();
+            let (show_title, show_count) = (n == 0 || room >= 640.0, n > 0 && room >= 760.0);
+            if show_title {
+                ui.label(styled(title, semibold(HEADING), palette.text));
+            }
+            if show_count {
                 let items = plural(self.visible_files().len(), "item", "items");
-                ui.label(styled(items, regular(13.0), palette.text_secondary));
+                ui.label(styled(items, regular(BODY), palette.text_secondary));
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -40,7 +47,7 @@ impl ReclaimerApp {
                     let label = format!("Show in {FILE_MANAGER}");
                     let w = ui
                         .painter()
-                        .layout_no_wrap(label.clone(), semibold(14.0), palette.on_accent)
+                        .layout_no_wrap(label.clone(), semibold(BODY), palette.on_accent)
                         .size()
                         .x
                         + 32.0;
@@ -52,8 +59,8 @@ impl ReclaimerApp {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.search)
                             .hint_text("Search")
-                            .font(regular(13.0))
-                            .desired_width(180.0)
+                            .font(regular(BODY))
+                            .desired_width(if show_title { 180.0 } else { 110.0 })
                             .margin(Margin::symmetric(10, 6)),
                     );
                     self.view_switch(ui);
@@ -130,7 +137,7 @@ impl ReclaimerApp {
         };
         let label = styled(
             format!("{}  {arrow}", self.sort.key.label()),
-            semibold(13.0),
+            semibold(BODY),
             palette.text_secondary,
         );
         let response = ui.menu_button(label, |ui| {
@@ -162,11 +169,11 @@ impl ReclaimerApp {
                 plural(visible.len(), "item", "items"),
                 format_size(size)
             );
-            ui.label(styled(summary, regular(12.0), palette.text_secondary));
+            ui.label(styled(summary, regular(SMALL), palette.text_secondary));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(folder) = &self.scan_folder {
                     let saved = format!("Saved to {}", pretty_path(folder));
-                    ui.label(styled(saved, regular(12.0), palette.text_secondary));
+                    ui.label(styled(saved, regular(SMALL), palette.text_secondary));
                 }
             });
         });

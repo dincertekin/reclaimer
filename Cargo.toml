@@ -54,6 +54,32 @@ sha2   = "0.10"
 libc = "0.2"
 
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The menu bar. eframe and rfd already use the same versions.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSAttributedString",
+    "NSData",
+    "NSDictionary",
+    "NSString",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "NSApplication",
+    "NSAttributedString",
+    "NSColor",
+    "NSEvent",
+    "NSFont",
+    "NSImage",
+    "NSMenu",
+    "NSMenuItem",
+    "NSParagraphStyle",
+    "NSResponder",
+    "NSText",
+] }
+
 [target.'cfg(windows)'.dependencies]
 # HEIC/RAW thumbnails through Windows' own imaging library (WIC), and video
 # thumbnails through Explorer's. Same version
