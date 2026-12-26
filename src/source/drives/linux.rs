@@ -192,9 +192,7 @@ fn disks_under(name: &str, depth: u8) -> Vec<String> {
 }
 
 fn read_text(path: &Path) -> String {
-    fs::read_to_string(path)
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
+    fs::read_to_string(path).map_or_default(|s| s.trim().to_string())
 }
 
 fn read_number(path: &Path) -> u64 {

@@ -26,7 +26,7 @@ fn contents(image: &mut Vec<u8>, file: &DeletedFile) -> Vec<u8> {
     for piece in &file.pieces {
         match piece {
             Piece::Disk { offset, len } => {
-                out.extend_from_slice(w.bytes(*offset, *len as usize).unwrap())
+                out.extend_from_slice(w.bytes(*offset, *len as usize).unwrap());
             }
             Piece::Zeros(len) => out.resize(out.len() + *len as usize, 0),
             Piece::Bytes(bytes) => out.extend(bytes),

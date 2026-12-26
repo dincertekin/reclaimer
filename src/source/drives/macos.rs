@@ -149,8 +149,7 @@ fn diskutil(args: &[&str]) -> io::Result<Dictionary> {
 fn array<'a>(dict: &'a Dictionary, key: &str) -> &'a [Value] {
     dict.get(key)
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
+        .map_or(&[], Vec::as_slice)
 }
 
 fn string<'a>(dict: &'a Dictionary, key: &str) -> &'a str {

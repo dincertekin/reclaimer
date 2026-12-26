@@ -242,7 +242,7 @@ impl Mft {
         for piece in self.pieces(runs, size) {
             match piece {
                 Piece::Disk { offset, len } => {
-                    out.extend_from_slice(w.bytes(offset, len as usize)?)
+                    out.extend_from_slice(w.bytes(offset, len as usize)?);
                 }
                 Piece::Zeros(len) => out.resize(out.len() + len as usize, 0),
                 Piece::Bytes(bytes) => out.extend(bytes),

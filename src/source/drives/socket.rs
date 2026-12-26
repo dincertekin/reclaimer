@@ -52,15 +52,15 @@ fn receive(socket: &OwnedFd) -> io::Result<Option<OwnedFd>> {
     // and the CMSG macros only walk within `control`.
     unsafe {
         let mut msg: libc::msghdr = mem::zeroed();
-        msg.msg_iov = &mut iov;
+        msg.msg_iov = &raw mut iov;
         msg.msg_iovlen = 1;
         msg.msg_control = control.as_mut_ptr().cast();
         msg.msg_controllen = mem::size_of_val(&control) as _;
 
-        if libc::recvmsg(socket.as_raw_fd(), &mut msg, 0) < 0 {
+        if libc::recvmsg(socket.as_raw_fd(), &raw mut msg, 0) < 0 {
             return Err(io::Error::last_os_error());
         }
-        let cmsg = libc::CMSG_FIRSTHDR(&msg);
+        let cmsg = libc::CMSG_FIRSTHDR(&raw const msg);
         if cmsg.is_null()
             || (*cmsg).cmsg_level != libc::SOL_SOCKET
             || (*cmsg).cmsg_type != libc::SCM_RIGHTS
@@ -87,16 +87,16 @@ pub fn send(socket: &impl AsRawFd, file: &File) -> io::Result<()> {
     // and one descriptor's control message fits in `control`.
     let sent = unsafe {
         let mut msg: libc::msghdr = mem::zeroed();
-        msg.msg_iov = &mut iov;
+        msg.msg_iov = &raw mut iov;
         msg.msg_iovlen = 1;
         msg.msg_control = control.as_mut_ptr().cast();
         msg.msg_controllen = libc::CMSG_SPACE(FD_LEN) as _;
-        let cmsg = libc::CMSG_FIRSTHDR(&msg);
+        let cmsg = libc::CMSG_FIRSTHDR(&raw const msg);
         (*cmsg).cmsg_level = libc::SOL_SOCKET;
         (*cmsg).cmsg_type = libc::SCM_RIGHTS;
         (*cmsg).cmsg_len = libc::CMSG_LEN(FD_LEN) as _;
         std::ptr::write_unaligned(libc::CMSG_DATA(cmsg) as *mut libc::c_int, file.as_raw_fd());
-        libc::sendmsg(socket.as_raw_fd(), &msg, 0)
+        libc::sendmsg(socket.as_raw_fd(), &raw const msg, 0)
     };
     if sent < 0 {
         Err(io::Error::last_os_error())

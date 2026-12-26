@@ -246,8 +246,7 @@ impl Manifest {
         // Which Camera Roll files are in Recently Deleted.
         let trashed = self
             .read_database("CameraRollDomain", PHOTOS_LIBRARY)
-            .map(|(db, wal)| recently_deleted_in(db, wal.as_deref()))
-            .unwrap_or_default();
+            .map_or_default(|(db, wal)| recently_deleted_in(db, wal.as_deref()));
 
         let mut files = Vec::new();
         for row in &self.table.rows {
@@ -286,10 +285,7 @@ impl Manifest {
                 _ => folder.to_string(),
             };
             let stored = self.stored(file_id);
-            let metadata = row[self.meta]
-                .as_blob()
-                .map(file_metadata)
-                .unwrap_or_default();
+            let metadata = row[self.meta].as_blob().map_or_default(file_metadata);
             let key = match &self.keys {
                 None => None,
                 Some(keys) => match metadata.key.and_then(|key| keys.file_key(&key)) {

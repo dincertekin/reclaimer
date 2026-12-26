@@ -44,8 +44,7 @@ pub fn deleted_messages(db: Vec<u8>, wal: Option<&[u8]>) -> io::Result<Vec<Messa
     let messages = db.table("message")?;
     let contacts = db
         .table("handle")
-        .map(|handles| contacts(&handles))
-        .unwrap_or_default();
+        .map_or_default(|handles| contacts(&handles));
 
     let column = |name: &str| messages.column(name);
     let columns = Columns {

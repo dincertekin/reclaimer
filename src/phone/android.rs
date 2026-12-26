@@ -214,8 +214,7 @@ fn classify(path: &[String], name: &str) -> Option<(String, bool)> {
     }
     let ext = std::path::Path::new(name)
         .extension()
-        .map(|e| e.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+        .map_or_default(|e| e.to_string_lossy().to_lowercase());
     media::is_personal(&ext).then(|| (name.to_string(), trashed))
 }
 

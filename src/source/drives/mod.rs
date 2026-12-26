@@ -62,25 +62,25 @@ impl Drive {
 
 /// All physical drives, internal first. Disk images mounted by the OS are left out.
 pub fn list() -> io::Result<Vec<Drive>> {
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-    {
-        let mut drives = platform::list()?;
-        drives.sort_by_key(|d| d.removable);
-        Ok(drives)
+    cfg_select! {
+        any(target_os = "macos", target_os = "linux", windows) => {
+            let mut drives = platform::list()?;
+            drives.sort_by_key(|d| d.removable);
+            Ok(drives)
+        }
+        _ => Ok(Vec::new()),
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-    Ok(Vec::new())
 }
 
 /// Opens a drive read-only, asking the OS for permission where it can.
 pub fn open(drive: &Drive) -> io::Result<FileSource> {
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-    return platform::open(&drive.path);
-    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        format!("Can't open {} on this system", drive.name),
-    ))
+    cfg_select! {
+        any(target_os = "macos", target_os = "linux", windows) => platform::open(&drive.path),
+        _ => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("Can't open {} on this system", drive.name),
+        )),
+    }
 }
 
 /// If this process was started only to open a drive with administrator

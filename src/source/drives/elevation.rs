@@ -40,7 +40,7 @@ pub fn open_with_authorization(drive: u32) -> io::Result<Option<File>> {
     // SAFETY: `process` is a live handle and `code` outlives the call.
     let ok = unsafe {
         WaitForSingleObject(process.as_raw_handle(), INFINITE);
-        GetExitCodeProcess(process.as_raw_handle(), &mut code)
+        GetExitCodeProcess(process.as_raw_handle(), &raw mut code)
     };
     if ok == 0 {
         return Err(io::Error::last_os_error());
@@ -71,7 +71,7 @@ pub fn hand_over(drive: u32, pid: u32) -> io::Result<u32> {
             GetCurrentProcess(),
             file.as_raw_handle(),
             process.as_raw_handle(),
-            &mut theirs,
+            &raw mut theirs,
             0,
             0,
             DUPLICATE_SAME_ACCESS,
@@ -110,7 +110,7 @@ fn run_as_administrator(program: &[u16], parameters: &[u16]) -> Option<OwnedHand
     // its size set, and COM is only closed if it was opened here.
     let started = unsafe {
         let com_ready = CoInitializeEx(ptr::null(), com) >= 0;
-        let started = ShellExecuteExW(&mut info) != 0;
+        let started = ShellExecuteExW(&raw mut info) != 0;
         if com_ready {
             CoUninitialize();
         }

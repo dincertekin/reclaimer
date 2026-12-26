@@ -73,8 +73,7 @@ pub fn kind_name(ext: &str) -> String {
 pub fn extension_of(name: &str) -> String {
     Path::new(name)
         .extension()
-        .map(|e| e.to_string_lossy().to_lowercase())
-        .unwrap_or_default()
+        .map_or_default(|e| e.to_string_lossy().to_lowercase())
 }
 
 #[cfg(test)]

@@ -130,7 +130,7 @@ fn query<T>(
             in_len,
             (out as *mut T).cast(),
             mem::size_of::<T>() as u32,
-            &mut returned,
+            &raw mut returned,
             ptr::null_mut(),
         )
     };
@@ -266,7 +266,7 @@ fn mount_paths(volume: &str) -> Vec<PathBuf> {
             volume.as_ptr(),
             paths.as_mut_ptr(),
             paths.len() as u32,
-            &mut len,
+            &raw mut len,
         )
     };
     if ok == 0 {

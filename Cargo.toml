@@ -2,6 +2,8 @@
 name = "reclaimer"
 version = "0.1.0"
 edition = "2024"
+# The newest Rust when this was last updated. `rustup update` gets it.
+rust-version = "1.101"
 
 # The package name is lowercase (Rust convention); the program keeps its
 # capitalised name: Reclaimer, Reclaimer.exe, Reclaimer.app.
@@ -27,6 +29,14 @@ debug = false
 lto = "thin"
 codegen-units = 1
 strip = true
+# Don't put the folder names of the computer that built it into the program.
+trim-paths = "object"
+
+[lints.clippy]
+# Beyond the default checks: clearer unsafe code and tests.
+borrow_as_ptr = "warn"
+ignore_without_reason = "warn"
+semicolon_if_nothing_returned = "warn"
 
 [dependencies]
 eframe = { version = "0.34.3", features = ["persistence"] }

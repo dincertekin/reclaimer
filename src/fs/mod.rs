@@ -129,7 +129,7 @@ pub fn local_utc_offset() -> i64 {
         unsafe {
             let now = libc::time(std::ptr::null_mut());
             let mut tm: libc::tm = std::mem::zeroed();
-            if libc::localtime_r(&now, &mut tm).is_null() {
+            if libc::localtime_r(&raw const now, &raw mut tm).is_null() {
                 0
             } else {
                 tm.tm_gmtoff as i64
@@ -141,7 +141,7 @@ pub fn local_utc_offset() -> i64 {
         use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
         // SAFETY: fills the struct we pass; all-zero is a valid starting value.
         let mut tz: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
-        let mode = unsafe { GetTimeZoneInformation(&mut tz) };
+        let mode = unsafe { GetTimeZoneInformation(&raw mut tz) };
         let daylight = if mode == 2 {
             tz.DaylightBias
         } else {

@@ -81,9 +81,7 @@ pub fn cannot_save(error: &io::Error) -> bool {
 /// Phones connected right now. A phone that can't be reached (no Apple
 /// software on Windows, Android in "charging only" mode) is simply absent.
 pub fn connected() -> Vec<Phone> {
-    let mut phones = runtime()
-        .map(|rt| rt.block_on(iphone_usb::list()))
-        .unwrap_or_default();
+    let mut phones = runtime().map_or_default(|rt| rt.block_on(iphone_usb::list()));
     phones.extend(android::list());
     phones
 }

@@ -133,7 +133,7 @@ fn unreadable_blocks_are_noticed_one_at_a_time() {
 /// Needs a nearly full disk, with less than 40 KB free:
 /// `RECLAIMER_FULL_DISK=/Volumes/FULL cargo test full_disk -- --ignored`
 #[test]
-#[ignore]
+#[ignore = "needs a nearly full disk"]
 fn a_full_disk_ends_a_backup_scan_with_an_error() {
     let Some(disk) = std::env::var_os("RECLAIMER_FULL_DISK").map(PathBuf::from) else {
         return;
