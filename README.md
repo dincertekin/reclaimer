@@ -29,7 +29,7 @@ with their real names and folders whenever the drive still remembers them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-results-dark.png">
-  <img alt="Reclaimer after a scan: recovered photos with thumbnails, a video, a PDF and other files in a list, and the selected photo's details on the right" src=".github/assets/screenshot-results.png">
+  <img alt="Reclaimer after a scan: a map of the drive showing where files were found, the recovered photos and other files in a list below, and the selected photo's details on the right" src=".github/assets/screenshot-results.png">
 </picture>
 
 > [!IMPORTANT]

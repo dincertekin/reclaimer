@@ -91,12 +91,16 @@ settings or command-line use. Commit only when the user asks.
 
 ## Interface and wording
 
-- A desktop utility that feels at home: a gray sidebar beside the content,
-  light or dark as the system is, and one blue accent kept for the
-  main action, the current filter and the selection. One obvious action per
-  screen, plain words instead of jargon. A new button has to earn its place.
-  Text is Atkinson Hyperlegible Next on every system, in the five sizes of
-  `theme/fonts.rs`, and never smaller than 13.
+- One design of our own on every system, light or dark as the system is. The
+  drive is the centre of it: a map of squares that fill in as a scan runs.
+  Blue means intact and is also the accent, for the main action, the current
+  filter and the selection; amber means partial. The map must be true: a
+  square is coloured only where a file's content really is. Only the window
+  frame, the font and the name of the file manager follow the system.
+  One obvious action per screen, plain words instead of jargon. A new button
+  has to earn its place.
+  Text is the system's own font, in the five sizes of `theme/fonts.rs`, the
+  same on every system and never smaller than 13.
   The design system lives in `src/ui/theme/`. Use its palette for both
   appearances, and don't add one-off colours or sizes.
 - In the UI, README and docs, never promise what's impossible. Deleted files

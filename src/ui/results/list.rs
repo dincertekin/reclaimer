@@ -1,19 +1,23 @@
 //! The results as a list with sortable columns.
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, CursorIcon, Rect, ScrollArea, Sense, Stroke, Ui, pos2,
-    vec2,
+    self, Align2, CornerRadius, CursorIcon, Rect, ScrollArea, Sense, Stroke, Ui, pos2, vec2,
 };
 
-use super::{PADDING, state_badge};
+use super::state;
 use crate::ui::ReclaimerApp;
 use crate::ui::format::{format_date, format_size};
 use crate::ui::icons;
-use crate::ui::theme::{BODY, SMALL, badge, colors, regular, semibold, text_truncated};
+use crate::ui::theme::{BODY, MARGIN, SMALL, colors, regular, semibold, text_truncated};
 use crate::ui::view::{Sort, SortKey};
 
-const ROW_HEIGHT: f32 = 40.0;
+const ROW_HEIGHT: f32 = 44.0;
 const ROW_THUMBNAIL: u32 = 96;
+/// The thumbnail and the space after it.
+const THUMBNAIL_WIDTH: f32 = 56.0;
+
+/// Sizes line up on the right, this far from the next column.
+const SIZE_GAP: f32 = 18.0;
 
 /// The list's columns. The name takes what the others leave.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,11 +61,12 @@ impl Column {
             (Column::Kind, 80.0),
             (Column::Folder, 160.0),
             (Column::Date, 176.0),
-            (Column::Size, 72.0),
-            (Column::State, 76.0),
+            (Column::Size, 84.0),
+            (Column::State, 60.0),
         ];
-        let used =
-            |fixed: &[(Column, f32)]| 2.0 * PADDING + 40.0 + fixed.iter().map(|c| c.1).sum::<f32>();
+        let used = |fixed: &[(Column, f32)]| {
+            2.0 * MARGIN + THUMBNAIL_WIDTH + fixed.iter().map(|c| c.1).sum::<f32>()
+        };
         for (optional, name_needs) in [
             (Column::Kind, 170.0),
             (Column::Folder, 170.0),
@@ -75,7 +80,11 @@ impl Column {
             fixed.retain(|c| c.0 != optional);
         }
         let name = (width - used(&fixed)).max(120.0);
-        [vec![(Column::Thumbnail, 40.0), (Column::Name, name)], fixed].concat()
+        [
+            vec![(Column::Thumbnail, THUMBNAIL_WIDTH), (Column::Name, name)],
+            fixed,
+        ]
+        .concat()
     }
 }
 
@@ -89,20 +98,19 @@ impl ReclaimerApp {
         let width = ui.available_width();
         let columns = Column::layout(width);
 
-        let (header, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let (header, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
         self.list_header(ui, header, &columns);
 
         let mut clicked = None;
         let mut opened = None;
-        ui.spacing_mut().item_spacing.y = 0.0;
         ScrollArea::vertical().auto_shrink(false).show_rows(
             ui,
             ROW_HEIGHT,
             visible.len(),
             |ui, range| {
-                for i in range {
-                    let index = visible[i];
-                    let response = self.list_row(ui, index, i, &columns, width);
+                for &index in &visible[range] {
+                    let response = self.list_row(ui, index, &columns, width);
                     if response.double_clicked() {
                         opened = Some(index);
                     } else if response.clicked() {
@@ -122,11 +130,14 @@ impl ReclaimerApp {
             rect.bottom(),
             Stroke::new(1.0_f32, palette.line),
         );
-        let mut x = rect.left() + PADDING;
+        let mut x = rect.left() + MARGIN;
         for &(column, w) in columns {
             let cell = Rect::from_min_size(pos2(x, rect.top()), vec2(w, rect.height()));
             x += w;
             let Some(key) = column.sort_key() else {
+                let at = cell.left_center();
+                let (font, color) = (semibold(SMALL), palette.text_secondary);
+                text_truncated(ui, at, Align2::LEFT_CENTER, column.title(), font, color, w);
                 continue;
             };
             let active = self.sort.key == key;
@@ -157,15 +168,13 @@ impl ReclaimerApp {
             } else {
                 format!("{}  {arrow}", column.title())
             };
-            text_truncated(
-                ui,
-                cell.left_center(),
-                Align2::LEFT_CENTER,
-                &text,
-                semibold(SMALL),
-                color,
-                w - 8.0,
-            );
+            let (at, align) = if column == Column::Size {
+                let right = cell.right_center() - vec2(SIZE_GAP, 0.0);
+                (right, Align2::RIGHT_CENTER)
+            } else {
+                (cell.left_center(), Align2::LEFT_CENTER)
+            };
+            text_truncated(ui, at, align, &text, semibold(SMALL), color, w - 8.0);
             if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 if active {
                     self.sort.descending = !self.sort.descending;
@@ -180,7 +189,6 @@ impl ReclaimerApp {
         &mut self,
         ui: &mut Ui,
         index: usize,
-        position: usize,
         columns: &[(Column, f32)],
         width: f32,
     ) -> egui::Response {
@@ -198,22 +206,26 @@ impl ReclaimerApp {
         });
 
         let fill = if selected {
-            palette.accent
+            palette.accent_soft
         } else if response.hovered() {
             palette.hover
-        } else if position % 2 == 1 {
-            palette.zebra
         } else {
             palette.bg
         };
         ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
-        let (text, sub) = if selected {
-            (palette.on_accent, palette.on_accent_secondary)
+        ui.painter().hline(
+            rect.x_range().shrink(MARGIN),
+            rect.bottom(),
+            Stroke::new(1.0_f32, palette.line),
+        );
+        let (text, sub) = (palette.text, palette.text_secondary);
+        let name_font = if selected {
+            semibold(BODY)
         } else {
-            (palette.text, palette.text_secondary)
+            regular(BODY)
         };
 
-        let mut x = rect.left() + PADDING;
+        let mut x = rect.left() + MARGIN;
         for &(column, w) in columns {
             let cell = Rect::from_min_size(pos2(x, rect.top()), vec2(w, ROW_HEIGHT));
             x += w;
@@ -221,8 +233,8 @@ impl ReclaimerApp {
             let room = w - 12.0;
             match column {
                 Column::Thumbnail => {
-                    let square = Rect::from_min_size(at - vec2(0.0, 13.0), vec2(26.0, 26.0));
-                    self.thumbnail(ui, square, &file, ROW_THUMBNAIL, 5, 0.6);
+                    let square = Rect::from_min_size(at - vec2(0.0, 16.0), vec2(43.0, 32.0));
+                    self.thumbnail(ui, square, &file, ROW_THUMBNAIL, 3, 0.55);
                 }
                 Column::Name => {
                     text_truncated(
@@ -230,7 +242,7 @@ impl ReclaimerApp {
                         at,
                         Align2::LEFT_CENTER,
                         &file.filename,
-                        regular(BODY),
+                        name_font.clone(),
                         text,
                         room,
                     );
@@ -265,8 +277,8 @@ impl ReclaimerApp {
                 Column::Size => {
                     text_truncated(
                         ui,
-                        at,
-                        Align2::LEFT_CENTER,
+                        cell.right_center() - vec2(SIZE_GAP, 0.0),
+                        Align2::RIGHT_CENTER,
                         &format_size(file.size),
                         regular(BODY),
                         sub,
@@ -274,13 +286,9 @@ impl ReclaimerApp {
                     );
                 }
                 Column::State => {
-                    let (label, bg, fg) = state_badge(file.complete, palette);
-                    let (bg, fg) = if selected {
-                        (Color32::from_white_alpha(56), palette.on_accent)
-                    } else {
-                        (bg, fg)
-                    };
-                    badge(ui, at, Align2::LEFT_CENTER, label, bg, fg);
+                    let (label, color) = state(file.complete, palette);
+                    let font = semibold(SMALL);
+                    text_truncated(ui, at, Align2::LEFT_CENTER, label, font, color, w);
                 }
             }
         }
@@ -294,11 +302,11 @@ mod tests {
 
     #[test]
     fn columns_never_run_past_the_edge() {
-        for width in 220..1600_u16 {
+        for width in 240..1600_u16 {
             let width = f32::from(width);
             let columns = Column::layout(width);
             let total: f32 = columns.iter().map(|column| column.1).sum();
-            assert!(total + 2.0 * PADDING <= width + 0.01, "{width}: {total}");
+            assert!(total + 2.0 * MARGIN <= width + 0.01, "{width}: {total}");
         }
     }
 }

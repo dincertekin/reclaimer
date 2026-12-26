@@ -42,7 +42,7 @@ pub(super) fn recover(backup: &Backup, output_dir: &Path, reporter: &Reporter) -
         reporter.send(ScanUpdate::Found(FoundFile {
             kind: kind_name(&extension),
             category: Category::from_ext(&extension),
-            offset: None,
+            places: Vec::new(),
             size: file.size,
             filename: output::file_name(&path),
             complete: whole && output::content_matches_name(&path, &extension)?,
@@ -92,7 +92,7 @@ fn save_messages(
         kind: kind_name("txt"),
         category: Category::Documents,
         extension: "txt".into(),
-        offset: None,
+        places: Vec::new(),
         size: text.len() as u64,
         filename: output::file_name(&path),
         path,

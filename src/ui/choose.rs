@@ -1,33 +1,35 @@
-//! The first screen: every drive, phone and backup in the sidebar, and
-//! beside it either a welcome or the chosen source, what can come back from
-//! it, and one blue Scan button.
+//! The first screen: the chosen source, big, with what can come back from it,
+//! a map waiting to be filled in and one blue Scan button; and a card for
+//! every other drive, phone and backup.
 
 use eframe::egui::{
-    self, Align, CornerRadius, Frame, Layout, Margin, Rect, Sense, Ui, UiBuilder, pos2, vec2,
+    self, Align, Align2, CornerRadius, CursorIcon, Frame, Layout, Margin, Rect, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2,
 };
 
 use super::ReclaimerApp;
+use super::drive_map;
 use super::format::{format_day, format_size, pretty_path};
 use super::icons::{self, Icon};
-use super::sidebar::{Lead, RowStyle, SIDEBAR_WIDTH, section_label, sidebar_row};
 use super::theme::{
-    BODY, HEADING, HERO, MARGIN, RADIUS, SMALL, TITLEBAR_HEIGHT, colors, link, primary_button,
-    regular, semibold, styled,
+    BODY, HERO, MARGIN, RADIUS, SMALL, TITLE, colors, link, primary_button, regular, semibold,
+    styled, text_truncated, title_bar,
 };
+use crate::phone::{PhoneKind, PhoneStatus};
 use crate::recovery::Source;
 
-use crate::phone::{PhoneKind, PhoneStatus};
+const CARD_MIN_WIDTH: f32 = 220.0;
+const CARD_HEIGHT: f32 = 64.0;
+const CARD_GAP: f32 = 12.0;
+const MAP_ROWS: usize = 9;
 
-/// The main pane's column.
-const COLUMN_WIDTH: f32 = 440.0;
-
-/// One row in the sidebar.
+/// A source that can be chosen.
 struct Entry {
     icon: Icon,
     title: String,
-    selected: bool,
+    detail: String,
     enabled: bool,
-    /// Shown on hover: why a row is disabled, or what it will do.
+    /// Shown on hover: why it can't be chosen, or what it will do.
     note: Option<&'static str>,
     pick: Pick,
 }
@@ -48,117 +50,133 @@ const FULL_DISK_ACCESS: &str =
 impl ReclaimerApp {
     pub(super) fn choose_screen(&mut self, ui: &mut Ui) {
         let palette = colors(ui.ctx());
-        let mut picked = None;
-        // The same id as on the results screen: it's the same place in the
-        // window, and egui flashes a red outline in debug builds if ids differ.
-        egui::Panel::left("sidebar")
-            .exact_size(SIDEBAR_WIDTH)
-            .resizable(false)
-            .frame(Frame::NONE.fill(palette.sidebar).inner_margin(Margin {
-                left: 10,
-                right: 10,
-                top: (TITLEBAR_HEIGHT + 14.0) as i8,
-                bottom: 12,
-            }))
-            .show_inside(ui, |ui| picked = self.source_list(ui));
-
-        egui::Panel::bottom("save-to")
+        title_bar(ui);
+        egui::Panel::bottom("status")
             .frame(
                 Frame::NONE
                     .fill(palette.bg)
-                    .inner_margin(Margin::symmetric(24, 18)),
+                    .inner_margin(Margin::symmetric(MARGIN as i8, 10)),
             )
-            .show_separator_line(false)
             .show_inside(ui, |ui| self.save_to_line(ui));
 
+        let mut picked = None;
         egui::CentralPanel::default()
             .frame(Frame::NONE.fill(palette.bg))
             .show_inside(ui, |ui| {
-                if self.source.is_some() {
-                    centered(ui, "source", |ui| self.source_pane(ui));
-                } else {
-                    centered(ui, "welcome", |ui| self.welcome(ui));
-                }
+                ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                    Frame::NONE
+                        .inner_margin(Margin::symmetric(MARGIN as i8, 24))
+                        .show(ui, |ui| picked = self.sources(ui));
+                });
             });
-
-        match picked {
-            Some(Pick::Drive(i)) => {
-                if let Some(drive) = self.drives.get(i).cloned() {
-                    self.set_source(Source::Drive(drive));
-                }
-            }
-            Some(Pick::Phone(i)) => {
-                if let Some(phone) = self.phones.get(i).cloned() {
-                    self.set_source(Source::Phone(phone));
-                }
-            }
-            Some(Pick::Backup(i)) => {
-                if let Some(backup) = self.backups.get(i).cloned() {
-                    self.set_source(Source::Backup(backup));
-                }
-            }
-            Some(Pick::AllowBackups) => {
-                let _ = open::that(FULL_DISK_ACCESS);
-            }
-            Some(Pick::Image) => self.choose_image(),
-            None => {}
+        if let Some(pick) = picked {
+            self.pick(pick);
         }
     }
 
-    // ── Sidebar ────────────────────────────────────────────────────────────
+    fn sources(&mut self, ui: &mut Ui) -> Option<Pick> {
+        let palette = colors(ui.ctx());
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.label(styled(
+            "Where were your files?",
+            semibold(HERO),
+            palette.text,
+        ));
+        ui.add_space(16.0);
+        let entries = self.entries();
+        if self.source.is_some() {
+            self.source_card(ui);
+            ui.add_space(24.0);
+            ui.label(styled("Or somewhere else", semibold(BODY), palette.text));
+            ui.add_space(10.0);
+            return cards(ui, &entries);
+        }
+        let picked = cards(ui, &entries);
+        ui.add_space(28.0);
+        tips(ui);
+        self.error_box(ui);
+        picked
+    }
 
-    fn drive_entries(&self) -> Vec<Entry> {
-        self.drives
-            .iter()
-            .enumerate()
-            .map(|(i, drive)| Entry {
+    fn pick(&mut self, pick: Pick) {
+        let source = match pick {
+            Pick::Drive(i) => self.drives.get(i).cloned().map(Source::Drive),
+            Pick::Phone(i) => self.phones.get(i).cloned().map(Source::Phone),
+            Pick::Backup(i) => self.backups.get(i).cloned().map(Source::Backup),
+            Pick::AllowBackups => {
+                let _ = open::that(FULL_DISK_ACCESS);
+                None
+            }
+            Pick::Image => {
+                self.choose_image();
+                None
+            }
+        };
+        if let Some(source) = source {
+            self.set_source(source);
+        }
+    }
+
+    /// Everything that can be scanned, except what's already chosen.
+    fn entries(&self) -> Vec<Entry> {
+        let mut entries = Vec::new();
+        for (i, drive) in self.drives.iter().enumerate() {
+            if matches!(&self.source, Some(Source::Drive(d)) if d.path == drive.path) {
+                continue;
+            }
+            entries.push(Entry {
                 icon: Icon::for_drive(drive),
                 title: drive.name.clone(),
-                selected: matches!(&self.source, Some(Source::Drive(d)) if d.path == drive.path),
+                detail: if drive.encrypted {
+                    "Encrypted".into()
+                } else {
+                    format_size(drive.size)
+                },
                 enabled: !drive.encrypted,
                 note: drive.encrypted.then_some(
                     "This drive is encrypted by the hardware, so deleted files on it \
                      can\u{2019}t be read back.",
                 ),
                 pick: Pick::Drive(i),
-            })
-            .collect()
-    }
-
-    fn phone_entries(&self) -> Vec<Entry> {
-        self.phones
-            .iter()
-            .enumerate()
-            .map(|(i, phone)| Entry {
+            });
+        }
+        for (i, phone) in self.phones.iter().enumerate() {
+            if matches!(&self.source, Some(Source::Phone(p)) if p.id == phone.id) {
+                continue;
+            }
+            entries.push(Entry {
                 icon: Icon::Phone,
                 title: phone.name.clone(),
-                selected: matches!(&self.source, Some(Source::Phone(p)) if p.id == phone.id),
+                detail: match phone.status {
+                    PhoneStatus::NeedsTrust => "Unlock it and tap Trust".into(),
+                    PhoneStatus::Ready => "Connected by cable".into(),
+                },
                 enabled: true,
                 note: None,
                 pick: Pick::Phone(i),
-            })
-            .collect()
-    }
-
-    fn backup_entries(&self) -> Vec<Entry> {
-        let mut entries: Vec<Entry> = self
-            .backups
-            .iter()
-            .enumerate()
-            .map(|(i, backup)| Entry {
+            });
+        }
+        for (i, backup) in self.backups.iter().enumerate() {
+            if matches!(&self.source, Some(Source::Backup(b)) if b.path == backup.path) {
+                continue;
+            }
+            entries.push(Entry {
                 icon: Icon::Phone,
                 title: backup.device.clone(),
-                selected: matches!(&self.source, Some(Source::Backup(b)) if b.path == backup.path),
+                detail: match backup.date {
+                    Some(date) => format!("Backup from {}", format_day(date.local())),
+                    None => "iPhone backup".into(),
+                },
                 enabled: true,
                 note: None,
                 pick: Pick::Backup(i),
-            })
-            .collect();
+            });
+        }
         if self.backups_locked {
             entries.push(Entry {
-                icon: Icon::Phone,
-                title: "Allow Access\u{2026}".into(),
-                selected: false,
+                icon: Icon::Lock,
+                title: "iPhone backups".into(),
+                detail: "Allow access\u{2026}".into(),
                 enabled: true,
                 note: Some(
                     "macOS keeps iPhone backups private. Turn on Reclaimer in Full \
@@ -167,153 +185,86 @@ impl ReclaimerApp {
                 pick: Pick::AllowBackups,
             });
         }
-        entries
-    }
-
-    fn image_entry(&self) -> Entry {
-        let (title, selected) = match &self.source {
-            Some(source @ Source::Image(_)) => (source.name(), true),
-            _ => ("Disk Image\u{2026}".into(), false),
-        };
-        Entry {
+        entries.push(Entry {
             icon: Icon::DiskImage,
-            title,
-            selected,
+            title: "Disk image\u{2026}".into(),
+            detail: "Open a file".into(),
             enabled: true,
             note: Some("A copy of a drive: .img, .dd, .raw, .iso or .dmg"),
             pick: Pick::Image,
-        }
-    }
-
-    /// The sources, by section. Returns the one clicked.
-    fn source_list(&self, ui: &mut Ui) -> Option<Pick> {
-        let mut picked = None;
-        egui::ScrollArea::vertical()
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                let sections = [
-                    ("Drives", self.drive_entries(), "None found"),
-                    ("Phones", self.phone_entries(), "None connected"),
-                    ("iPhone Backups", self.backup_entries(), ""),
-                    ("Other", vec![self.image_entry()], ""),
-                ];
-                for (i, (title, entries, none)) in sections.into_iter().enumerate() {
-                    // A section that can be empty for good is left out.
-                    if entries.is_empty() && none.is_empty() {
-                        continue;
-                    }
-                    if i > 0 {
-                        ui.add_space(14.0);
-                    }
-                    section_label(ui, title);
-                    if entries.is_empty() {
-                        sidebar_row(ui, none, None, Lead::Icon(Icon::Phone), RowStyle::Disabled);
-                    }
-                    for entry in entries {
-                        let style = match (entry.enabled, entry.selected) {
-                            (false, _) => RowStyle::Disabled,
-                            (true, true) => RowStyle::Active,
-                            (true, false) => RowStyle::Plain,
-                        };
-                        let response =
-                            sidebar_row(ui, &entry.title, None, Lead::Icon(entry.icon), style);
-                        let response = match entry.note {
-                            Some(note) => response.on_hover_text(note),
-                            None => response,
-                        };
-                        if response.clicked() && entry.enabled {
-                            picked = Some(entry.pick);
-                        }
-                    }
-                }
-            });
-        picked
-    }
-
-    // ── Main pane ──────────────────────────────────────────────────────────
-
-    /// Nothing chosen yet: what Reclaimer does, and three things worth
-    /// knowing before starting.
-    fn welcome(&mut self, ui: &mut Ui) {
-        let palette = colors(ui.ctx());
-        let (mark, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
-        icons::logo(ui.painter(), mark);
-        ui.add_space(22.0);
-        ui.label(styled("Recover your files.", semibold(HERO), palette.text));
-        ui.add_space(2.0);
-        ui.label(styled(
-            "Choose where they were lost, on the left.",
-            regular(HEADING),
-            palette.text_secondary,
-        ));
-        ui.add_space(36.0);
-
-        let tips = [
-            (
-                Icon::Card,
-                "Cards and USB sticks",
-                "Photos and videos often survive being deleted, and even a quick format.",
-            ),
-            (
-                Icon::Phone,
-                "Phones",
-                "Connect with a cable and unlock it, then tap Trust on an iPhone \
-                 or choose File Transfer on Android.",
-            ),
-            (
-                Icon::Shield,
-                "Read only",
-                "Reclaimer never writes to what it scans. You can also drop a \
-                 disk image onto this window.",
-            ),
-        ];
-        for (icon, title, body) in tips {
-            tip(ui, icon, title, body);
-            ui.add_space(14.0);
-        }
-        self.error_box(ui);
+        });
+        entries
     }
 
     /// The chosen source: what it is, what can come back, and Scan.
-    fn source_pane(&mut self, ui: &mut Ui) {
+    fn source_card(&mut self, ui: &mut Ui) {
         let palette = colors(ui.ctx());
-        let Some(source) = &self.source else { return };
-        let icon = Icon::for_source(source);
-        let (detail, about) = describe(source);
-        let name = source.name();
-
-        let (tile, _) = ui.allocate_exact_size(vec2(84.0, 84.0), Sense::hover());
-        ui.painter()
-            .rect_filled(tile, CornerRadius::same(22), palette.fill);
-        icons::paint(
-            ui.painter(),
-            Rect::from_center_size(tile.center(), vec2(44.0, 44.0)),
-            icon,
-            palette.accent,
-        );
-        ui.add_space(18.0);
-        ui.add(egui::Label::new(styled(name, semibold(HERO), palette.text)).truncate());
-        ui.add_space(2.0);
-        ui.label(styled(detail, regular(BODY), palette.text_secondary));
-        ui.add_space(20.0);
-        ui.add(egui::Label::new(styled(about, regular(BODY), palette.text)).wrap());
-        ui.add_space(28.0);
-
-        let encrypted = matches!(source, Source::Backup(backup) if backup.encrypted);
-        let entered = encrypted && self.password_field(ui);
+        let Some(source) = self.source.clone() else {
+            return;
+        };
+        let (detail, about) = describe(&source);
+        let encrypted = matches!(&source, Source::Backup(backup) if backup.encrypted);
         let ready = !encrypted || !self.password.is_empty();
-        let scan = primary_button(ui, "Scan", vec2(200.0, 44.0), ready).clicked();
-        if scan || (entered && ready) {
+        let mut scan = false;
+        Frame::NONE
+            .stroke(Stroke::new(2.0_f32, palette.accent))
+            .corner_radius(CornerRadius::same(RADIUS + 2))
+            .inner_margin(Margin::same(20))
+            .show(ui, |ui| {
+                let width = ui.available_width();
+                let (header, _) = ui.allocate_exact_size(vec2(width, 46.0), Sense::hover());
+                let icon = Rect::from_center_size(
+                    header.left_center() + vec2(17.0, 0.0),
+                    vec2(34.0, 34.0),
+                );
+                icons::paint(
+                    ui.painter(),
+                    icon,
+                    Icon::for_source(&source),
+                    palette.accent,
+                );
+                let button =
+                    Rect::from_min_max(pos2(header.right() - 140.0, header.top()), header.max);
+                let text = Rect::from_min_max(
+                    pos2(icon.right() + 14.0, header.top()),
+                    pos2(button.left() - 16.0, header.bottom()),
+                );
+                ui.scope_builder(UiBuilder::new().max_rect(text), |ui| {
+                    ui.add(
+                        egui::Label::new(styled(source.name(), semibold(TITLE), palette.text))
+                            .truncate(),
+                    );
+                    ui.add(
+                        egui::Label::new(styled(detail, regular(BODY), palette.text_secondary))
+                            .truncate(),
+                    );
+                });
+                ui.scope_builder(UiBuilder::new().max_rect(button), |ui| {
+                    scan = primary_button(ui, "Scan", button.size(), ready).clicked();
+                });
+
+                ui.add_space(14.0);
+                ui.add(egui::Label::new(styled(about, regular(BODY), palette.text)).wrap());
+                if encrypted {
+                    ui.add_space(16.0);
+                    scan |= self.password_field(ui) && ready;
+                }
+                if let Some(size) = size_of(&source) {
+                    ui.add_space(16.0);
+                    drive_map::show_empty(ui, MAP_ROWS);
+                    ui.add_space(10.0);
+                    let each = drive_map::bytes_per_square(ui, MAP_ROWS, size);
+                    ui.label(styled(
+                        format!("Each square is about {} of the drive.", format_size(each)),
+                        regular(SMALL),
+                        palette.text_secondary,
+                    ));
+                }
+                self.error_box(ui);
+            });
+        if scan {
             self.start_scan(ui.ctx().clone());
         }
-        ui.add_space(12.0);
-        ui.label(styled(
-            "Reclaimer only reads it. Nothing on it is changed.",
-            regular(SMALL),
-            palette.text_secondary,
-        ));
-        self.error_box(ui);
     }
 
     /// Asks for an encrypted backup's password. True when Return was pressed.
@@ -351,31 +302,142 @@ impl ReclaimerApp {
             });
     }
 
-    /// "Recovered files are saved to ~/Documents/Reclaimer.  Change…"
+    /// That scanning is safe, and where files go.
     fn save_to_line(&mut self, ui: &mut Ui) {
         let palette = colors(ui.ctx());
-        let text = format!(
-            "Recovered files are saved to {}.",
-            pretty_path(&self.output_dir)
-        );
-        let text_w = ui
-            .painter()
-            .layout_no_wrap(text.clone(), regular(BODY), palette.text_secondary)
-            .size()
-            .x;
-        let link_w = ui
-            .painter()
-            .layout_no_wrap("Change\u{2026}".into(), semibold(BODY), palette.text)
-            .size()
-            .x;
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            ui.add_space(((ui.available_width() - text_w - link_w - 8.0) / 2.0).max(0.0));
-            ui.label(styled(text, regular(BODY), palette.text_secondary));
-            if link(ui, "Change\u{2026}", BODY).clicked() {
-                self.choose_output_folder();
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if link(ui, "Change\u{2026}", BODY).clicked() {
+                    self.choose_output_folder();
+                }
+                let folder = format!("Saves to {}", pretty_path(&self.output_dir));
+                ui.add(
+                    egui::Label::new(styled(folder, regular(BODY), palette.text_secondary))
+                        .truncate(),
+                );
+                // The folder matters more when there isn't room for both.
+                if ui.available_width() > 230.0 {
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let (icon, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                        icons::paint(ui.painter(), icon, Icon::Lock, palette.text_secondary);
+                        ui.label(styled(
+                            "Read only: nothing is changed.",
+                            regular(BODY),
+                            palette.text_secondary,
+                        ));
+                    });
+                }
+            });
+        });
+    }
+}
+
+/// How much there is to map. Phones and backups give files, not a disk.
+fn size_of(source: &Source) -> Option<u64> {
+    match source {
+        Source::Drive(drive) => Some(drive.size),
+        Source::Image(path) => std::fs::metadata(path).ok().map(|file| file.len()),
+        Source::Backup(_) | Source::Phone(_) => None,
+    }
+    .filter(|&size| size > 0)
+}
+
+/// The sources as a grid of cards. Returns the one clicked.
+fn cards(ui: &mut Ui, entries: &[Entry]) -> Option<Pick> {
+    let width = ui.available_width();
+    let columns = (((width + CARD_GAP) / (CARD_MIN_WIDTH + CARD_GAP)) as usize).max(1);
+    let card_width = (width - CARD_GAP * (columns - 1) as f32) / columns as f32;
+    let mut picked = None;
+    for row in entries.chunks(columns) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = CARD_GAP;
+            for entry in row {
+                if card(ui, entry, card_width) {
+                    picked = Some(entry.pick);
+                }
             }
         });
+        ui.add_space(CARD_GAP);
+    }
+    picked
+}
+
+/// True when clicked.
+fn card(ui: &mut Ui, entry: &Entry, width: f32) -> bool {
+    let palette = colors(ui.ctx());
+    let sense = if entry.enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, CARD_HEIGHT), sense);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, entry.enabled, &entry.title)
+    });
+    let hovered = entry.enabled && response.hovered();
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        if hovered { palette.hover } else { palette.bg },
+        Stroke::new(
+            1.0_f32,
+            if hovered {
+                palette.outline
+            } else {
+                palette.line
+            },
+        ),
+        StrokeKind::Inside,
+    );
+    let (title, detail) = if entry.enabled {
+        (palette.text, palette.text_secondary)
+    } else {
+        (palette.text_tertiary, palette.text_tertiary)
+    };
+    let icon = Rect::from_center_size(rect.left_center() + vec2(28.0, 0.0), vec2(24.0, 24.0));
+    icons::paint(ui.painter(), icon, entry.icon, detail);
+    let left = icon.right() + 14.0;
+    let room = rect.right() - 12.0 - left;
+    let lines = [
+        (-10.0, &entry.title, semibold(BODY), title),
+        (10.0, &entry.detail, regular(SMALL), detail),
+    ];
+    for (y, text, font, color) in lines {
+        let at = pos2(left, rect.center().y + y);
+        text_truncated(ui, at, Align2::LEFT_CENTER, text, font, color, room);
+    }
+    let response = match entry.note {
+        Some(note) => response.on_hover_text(note),
+        None => response,
+    };
+    entry.enabled && response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// Nothing chosen yet: three things worth knowing before starting.
+fn tips(ui: &mut Ui) {
+    let tips = [
+        (
+            Icon::Card,
+            "Cards and USB sticks",
+            "Plug one in and it shows up here. Photos and videos often survive being \
+             deleted, and even a quick format.",
+        ),
+        (
+            Icon::Phone,
+            "Phones",
+            "Connect with a cable and unlock it, then tap Trust on an iPhone or choose File \
+             Transfer on Android.",
+        ),
+        (
+            Icon::Shield,
+            "Read only",
+            "Reclaimer never writes to what it scans. You can also drop a disk image onto \
+             this window.",
+        ),
+    ];
+    for (icon, title, body) in tips {
+        tip(ui, icon, title, body);
+        ui.add_space(14.0);
     }
 }
 
@@ -455,7 +517,7 @@ fn tip(ui: &mut Ui, icon: Icon, title: &str, body: &str) {
         ui.spacing_mut().item_spacing.x = 14.0;
         let (well, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
         ui.painter()
-            .rect_filled(well, CornerRadius::same(10), palette.fill);
+            .rect_filled(well, CornerRadius::same(RADIUS), palette.fill);
         icons::paint(
             ui.painter(),
             Rect::from_center_size(well.center(), vec2(20.0, 20.0)),
@@ -468,31 +530,4 @@ fn tip(ui: &mut Ui, icon: Icon, title: &str, body: &str) {
             ui.add(egui::Label::new(styled(body, regular(BODY), palette.text_secondary)).wrap());
         });
     });
-}
-
-/// Draws `add_contents` in a column centred in the space left: across, and
-/// down by the height it took last frame (egui lays out in one pass, so it
-/// can't know a height before drawing).
-fn centered(ui: &mut Ui, key: &str, add_contents: impl FnOnce(&mut Ui)) {
-    let id = ui.id().with(key);
-    let last = ui.ctx().data(|d| d.get_temp::<f32>(id)).unwrap_or(0.0);
-    let space = ui.available_rect_before_wrap();
-    let top =
-        (space.top() + (space.height() - last) / 2.0).max(space.top() + TITLEBAR_HEIGHT + 24.0);
-    let width = COLUMN_WIDTH.min(space.width() - 2.0 * MARGIN).max(0.0);
-    let column = Rect::from_min_max(
-        pos2(space.center().x - width / 2.0, top),
-        pos2(space.center().x + width / 2.0, space.bottom().max(top)),
-    );
-    let used = ui.scope_builder(
-        UiBuilder::new()
-            .max_rect(column)
-            .layout(Layout::top_down(Align::Center)),
-        add_contents,
-    );
-    let height = used.response.rect.height();
-    if (height - last).abs() > 0.5 {
-        ui.ctx().data_mut(|d| d.insert_temp(id, height));
-        ui.ctx().request_repaint();
-    }
 }

@@ -53,9 +53,9 @@ src/
     ├── mod.rs           # app state, frame loop, results from background threads
     ├── scan.rs          # starts and stops the scan thread
     ├── choose.rs        # screen 1: pick a drive, phone, backup or disk image
-    ├── results/         # screen 2: sidebar, toolbar, list, grid, inspector
+    ├── results/         # screen 2: overview with the map, toolbar, list, grid, inspector
     ├── theme/           # the design system: colours, font and text sizes, controls
-    ├── sidebar.rs       # the sidebar rows both screens share
+    ├── drive_map.rs     # the drive as squares, coloured where files were found
     ├── menu.rs          # macOS: the menu bar and the About window
     ├── icons.rs         # Phosphor icons and the Reclaimer mark
     ├── thumbnails.rs    # background thumbnails with a capped cache

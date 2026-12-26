@@ -89,7 +89,7 @@ fn videos_have_a_play_button() {
     let file = |name: &str, category| FoundFile {
         kind: crate::media::kind_name(&crate::media::extension_of(name)),
         extension: crate::media::extension_of(name),
-        offset: None,
+        places: Vec::new(),
         size: 1000,
         filename: name.into(),
         path: testdata.join(name),
@@ -177,7 +177,7 @@ fn scrolling_does_not_flash() {
         .map(|i| FoundFile {
             kind: "ZIP".into(),
             extension: "zip".into(),
-            offset: None,
+            places: Vec::new(),
             size: i,
             filename: format!("file {i}.zip"),
             path: PathBuf::new(),
@@ -251,7 +251,7 @@ fn welcome_until_a_source_is_chosen() {
     harness.state_mut().source = None;
     harness.run_steps(3);
     shot(&mut harness, "0-welcome");
-    assert!(harness.query_by_label("Recover your files.").is_some());
+    assert!(harness.query_by_label("Where were your files?").is_some());
     assert!(
         harness.query_by_label("Scan").is_none(),
         "nothing to scan yet"
@@ -573,7 +573,7 @@ fn results_sort_by_date_name_kind_and_size() {
     let file = |name: &str, kind: &str, size: u64, day: Option<u8>| FoundFile {
         kind: kind.into(),
         extension: name.rsplit('.').next().unwrap().into(),
-        offset: None,
+        places: Vec::new(),
         size,
         filename: name.into(),
         path: PathBuf::new(),

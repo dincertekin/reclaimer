@@ -6,19 +6,19 @@ use eframe::egui::{
     load::SizedTexture, vec2,
 };
 
-use super::{file_glyph, state_badge};
+use super::{file_glyph, state};
 use crate::media;
 use crate::recovery::FoundFile;
 use crate::ui::ReclaimerApp;
 use crate::ui::desktop::{FILE_MANAGER, reveal};
 use crate::ui::format::{format_count, format_date};
 use crate::ui::theme::{
-    BODY, HEADING, RADIUS, SMALL, badge, colors, play_mark, primary_button, regular,
-    secondary_button, semibold, styled, text_truncated,
+    BODY, HEADING, RADIUS, SMALL, colors, play_mark, primary_button, regular, secondary_button,
+    semibold, styled, text_truncated,
 };
 use crate::ui::thumbnails;
 
-pub(super) const INSPECTOR_WIDTH: f32 = 300.0;
+pub(super) const INSPECTOR_WIDTH: f32 = 304.0;
 const PREVIEW: u32 = 720;
 
 impl ReclaimerApp {
@@ -30,21 +30,9 @@ impl ReclaimerApp {
         self.preview(ui, &file);
         ui.add_space(14.0);
         ui.add(egui::Label::new(styled(&file.filename, semibold(HEADING), palette.text)).wrap());
-        let (label, bg, fg) = state_badge(file.complete, palette);
-        let (badge_rect, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
-        badge(
-            ui,
-            badge_rect.left_center(),
-            Align2::LEFT_CENTER,
-            label,
-            bg,
-            fg,
-        );
-        ui.add_space(10.0);
-
-        details(ui, &file);
+        let (label, color) = state(file.complete, palette);
+        ui.label(styled(label, semibold(BODY), color));
         if !file.complete {
-            ui.add_space(8.0);
             let why = if file.folder.is_some() {
                 "Some of this file\u{2019}s space has been reused since it was \
                  deleted. It may open with pieces missing."
@@ -54,21 +42,16 @@ impl ReclaimerApp {
             ui.label(styled(why, regular(SMALL), palette.text_secondary));
         }
 
-        ui.add_space(18.0);
-        if primary_button(ui, "Open", vec2(width, 34.0), true).clicked() {
+        ui.add_space(10.0);
+        if primary_button(ui, "Open", vec2(width, 38.0), true).clicked() {
             self.open_file(index);
         }
-        ui.add_space(2.0);
-        if secondary_button(
-            ui,
-            &format!("Show in {FILE_MANAGER}"),
-            vec2(width, 34.0),
-            true,
-        )
-        .clicked()
-        {
+        ui.add_space(4.0);
+        if secondary_button(ui, &format!("Show in {FILE_MANAGER}"), vec2(width, 38.0)).clicked() {
             reveal(&file.path);
         }
+        ui.add_space(16.0);
+        details(ui, &file);
     }
 
     /// The whole picture, letterboxed, or the file's icon. A video plays, in
@@ -77,7 +60,7 @@ impl ReclaimerApp {
         let palette = colors(ui.ctx());
         let width = ui.available_width();
 
-        let (preview, _) = ui.allocate_exact_size(vec2(width, width * 0.66), Sense::hover());
+        let (preview, _) = ui.allocate_exact_size(vec2(width, width * 0.58), Sense::hover());
         ui.painter()
             .rect_filled(preview, CornerRadius::same(RADIUS), palette.fill);
         let texture = thumbnails::has_picture(&file.extension)
@@ -127,8 +110,8 @@ fn details(ui: &mut Ui, file: &FoundFile) {
         "Size",
         format!("{} bytes", format_count(file.size as usize)),
     ));
-    if let Some(offset) = file.offset {
-        rows.push(("Found at", format!("0x{offset:08X}")));
+    if let Some(place) = file.places.first() {
+        rows.push(("Found at", format!("0x{:08X}", place.start)));
     }
     for (label, value) in rows {
         let (row, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());

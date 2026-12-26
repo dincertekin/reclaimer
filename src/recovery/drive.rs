@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::io;
+use std::ops::Range;
 use std::path::Path;
 
 use super::output::could_not_save;
@@ -11,7 +12,7 @@ use super::{FoundFile, Reporter, ScanUpdate, output};
 use crate::fs::{self, DeletedFile, Volume};
 use crate::media::{Category, extension_of, kind_name};
 use crate::scanner::{self, ScanEvent};
-use crate::source::{self, BlockSource, Cancellable, FileSource};
+use crate::source::{self, BlockSource, Cancellable, FileSource, Piece};
 
 pub(super) fn recover(
     source: FileSource,
@@ -139,7 +140,7 @@ fn save_named(
         kind: kind_name(&extension),
         category: Category::from_ext(&extension),
         extension,
-        offset: file.start(),
+        places: places(&file.pieces),
         size: saved.len,
         filename: output::file_name(&path),
         path,
@@ -148,6 +149,18 @@ fn save_named(
         modified: file.modified.map(|modified| modified.local()),
         recently_deleted: false,
     }))
+}
+
+/// The stretches of the source that hold these pieces.
+fn places(pieces: &[Piece]) -> Vec<Range<u64>> {
+    pieces
+        .iter()
+        .filter_map(|piece| match piece {
+            Piece::Disk { offset, len } => Some(*offset..offset.saturating_add(*len)),
+            // Never on the disk, or already read from the file system.
+            Piece::Zeros(_) | Piece::Bytes(_) => None,
+        })
+        .collect()
 }
 
 /// Searches every block for files the filesystem has forgotten, skipping
@@ -190,7 +203,10 @@ fn carve(
             kind: item.kind.name.to_string(),
             category: Category::from_ext(item.kind.ext),
             extension: item.kind.ext.to_string(),
-            offset: Some(item.offset),
+            places: places(&[Piece::Disk {
+                offset: item.offset,
+                len: exported.len,
+            }]),
             size: exported.len,
             filename,
             path,

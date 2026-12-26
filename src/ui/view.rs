@@ -24,7 +24,7 @@ impl Filter {
 
     pub fn label(self) -> &'static str {
         match self {
-            Filter::All => "All Files",
+            Filter::All => "All",
             Filter::Category(category) => category.label(),
             Filter::RecentlyDeleted => "Recently Deleted",
         }

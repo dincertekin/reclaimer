@@ -18,10 +18,13 @@ use objc2_app_kit::{
     NSAboutPanelOptionApplicationIcon, NSAboutPanelOptionApplicationName,
     NSAboutPanelOptionApplicationVersion, NSAboutPanelOptionCredits, NSAboutPanelOptionVersion,
     NSApplication, NSColor, NSEventModifierFlags, NSFont, NSFontAttributeName,
-    NSForegroundColorAttributeName, NSImage, NSMenu, NSMenuItem, NSMenuItemValidation,
-    NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSTextAlignment,
+    NSForegroundColorAttributeName, NSImage, NSLinkAttributeName, NSMenu, NSMenuItem,
+    NSMenuItemValidation, NSMutableParagraphStyle, NSParagraphStyleAttributeName, NSTextAlignment,
 };
-use objc2_foundation::{NSAttributedString, NSData, NSDictionary, NSInteger, NSString, ns_string};
+use objc2_foundation::{
+    NSAttributedString, NSData, NSDictionary, NSInteger, NSMutableAttributedString, NSRange,
+    NSString, ns_string,
+};
 
 use super::view::ViewMode;
 use super::{Phase, ReclaimerApp};
@@ -265,8 +268,26 @@ fn add_item(
     item
 }
 
-/// macOS fills its About window from the app bundle, so it would be empty for
-/// a program run on its own. Say everything ourselves.
+const ABOUT: &str = "Recovers deleted files.\n\
+    Everything stays on your Mac.\n\n\
+    Made by Din\u{e7}er Tekin\n\
+    Source code on GitHub\n\n\
+    Free and open source, MIT License";
+
+/// The words in `ABOUT` that open a web page.
+const ABOUT_LINKS: [(&str, &str); 2] = [
+    ("Din\u{e7}er Tekin", "https://dincertekin.com"),
+    ("Source code on GitHub", WEBSITE),
+];
+
+/// Where `words` are in `text`, counted the way macOS does, in UTF-16.
+fn utf16_range(text: &str, words: &str) -> Option<NSRange> {
+    let start = text.find(words)?;
+    let before = text.get(..start)?.encode_utf16().count();
+    Some(NSRange::new(before, words.encode_utf16().count()))
+}
+
+/// The About window: AppKit's own, with our icon and a few words.
 fn show_about(mtm: MainThreadMarker) {
     let centered = NSMutableParagraphStyle::new();
     centered.setAlignment(NSTextAlignment::Center);
@@ -281,14 +302,18 @@ fn show_about(mtm: MainThreadMarker) {
             NSForegroundColorAttributeName,
         ];
         NSAttributedString::new_with_attributes(
-            ns_string!(
-                "Recovers deleted photos, videos and documents.\n\
-                 Everything stays on your Mac.\n\n\
-                 Free and open source, under the MIT License."
-            ),
+            &NSString::from_str(ABOUT),
             &NSDictionary::from_slices(&keys, &values),
         )
     };
+    let credits = NSMutableAttributedString::from_attributed_nsstring(&credits);
+    for (words, address) in ABOUT_LINKS {
+        if let Some(range) = utf16_range(ABOUT, words) {
+            let address = NSString::from_str(address);
+            // SAFETY: a link may be a string, and the range is inside the text.
+            unsafe { credits.addAttribute_value_range(NSLinkAttributeName, &address, range) };
+        }
+    }
     let icon = NSData::with_bytes(include_bytes!("../../icons/icon.png"));
     let icon = NSImage::initWithData(NSImage::alloc(), &icon);
     let version = NSString::from_str(env!("CARGO_PKG_VERSION"));
@@ -363,6 +388,16 @@ impl ReclaimerApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn about_links_cover_their_words() {
+        let text: Vec<u16> = ABOUT.encode_utf16().collect();
+        for (words, _) in ABOUT_LINKS {
+            let range = utf16_range(ABOUT, words).expect("the words are in the text");
+            let linked = &text[range.location..range.location + range.length];
+            assert_eq!(String::from_utf16(linked).unwrap(), words);
+        }
+    }
 
     #[test]
     fn every_action_survives_the_trip_through_a_menu_item() {

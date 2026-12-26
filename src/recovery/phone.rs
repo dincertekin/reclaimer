@@ -56,7 +56,7 @@ impl Sink for FolderSink<'_> {
         self.reporter.send(ScanUpdate::Found(FoundFile {
             kind: kind_name(&extension),
             category: Category::from_ext(&extension),
-            offset: None,
+            places: Vec::new(),
             size: file.size,
             filename: output::file_name(&path),
             complete: output::content_matches_name(&path, &extension).unwrap_or(true),

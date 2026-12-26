@@ -49,6 +49,7 @@ pub enum Icon {
     List,
     Check,
     Shield,
+    Lock,
 }
 
 impl Icon {
@@ -95,6 +96,7 @@ impl Icon {
             Icon::List => phosphor::LIST,
             Icon::Check => phosphor::CHECK,
             Icon::Shield => phosphor::SHIELD_CHECK,
+            Icon::Lock => phosphor::LOCK_SIMPLE,
         }
     }
 }

@@ -1,15 +1,14 @@
-//! The whole visual language in one place, in the manner of a native
-//! desktop utility: a gray sidebar beside the content area, one very legible
-//! typeface in five sizes, and one blue accent kept for what matters: the main
-//! action, the current filter and the selection. Everything else is text colour and
-//! grays. Light or dark follows the system.
+//! The whole visual language in one place: white or near-black surfaces, the
+//! system font in five sizes, and two colours that mean the same everywhere.
+//! Blue is what came back whole, and what to press; amber is what came back in
+//! part. Light or dark follows the system.
 
 mod controls;
 mod fonts;
 
 pub use controls::{
-    badge, link, menu_item, menu_separator, play_mark, primary_button, ring, secondary_button,
-    styled, text_truncated,
+    link, menu_item, menu_separator, play_mark, primary_button, ring, secondary_button, styled,
+    tag, text_truncated, title_bar,
 };
 pub use fonts::{BODY, HEADING, HERO, SMALL, TITLE, regular, semibold};
 
@@ -20,6 +19,8 @@ use eframe::egui::{self, Color32, CornerRadius, Stroke, Theme, Vec2};
 pub struct Palette {
     /// The content area.
     pub bg: Color32,
+    /// The band behind the map.
+    pub panel: Color32,
     pub text: Color32,
     /// Secondary text: details, counts, column titles.
     pub text_secondary: Color32,
@@ -27,34 +28,33 @@ pub struct Palette {
     pub text_tertiary: Color32,
     /// Hairlines.
     pub line: Color32,
-    /// Fills: thumbnails, fields, secondary buttons.
+    /// Outlines of cards and secondary buttons.
+    pub outline: Color32,
+    /// Fills: thumbnails, fields.
     pub fill: Color32,
     /// Fills under the pointer.
     pub hover: Color32,
-    /// Every other list row.
-    pub zebra: Color32,
     /// A control raised above a fill: the active segment of a switch.
     pub raised: Color32,
 
     pub accent: Color32,
     pub accent_hover: Color32,
-    /// A selected card's fill.
+    /// The selected row.
     pub accent_soft: Color32,
     /// Text on the accent.
     pub on_accent: Color32,
-    /// Secondary text on the accent.
-    pub on_accent_secondary: Color32,
 
-    pub sidebar: Color32,
-    pub sidebar_line: Color32,
-    /// Sidebar rows under the pointer, and the scanned source.
-    pub sidebar_row: Color32,
-
-    /// Intact and Partial: green and amber that differ in lightness too.
-    pub intact_bg: Color32,
-    pub intact_fg: Color32,
-    pub partial_bg: Color32,
-    pub partial_fg: Color32,
+    /// Squares of the map. Blue and amber differ in lightness too, for people
+    /// who can't tell them apart by hue.
+    pub square_intact: Color32,
+    pub square_partial: Color32,
+    pub square_nothing: Color32,
+    /// The outline of a square that isn't scanned yet.
+    pub square_unscanned: Color32,
+    /// "Intact" and "Partial" in words, and links: the squares' colours, dark
+    /// or light enough to read.
+    pub intact_text: Color32,
+    pub partial_text: Color32,
 }
 
 const fn rgb(hex: u32) -> Color32 {
@@ -63,52 +63,50 @@ const fn rgb(hex: u32) -> Color32 {
 
 pub static LIGHT: Palette = Palette {
     bg: Color32::WHITE,
-    text: rgb(0x1D1D1F),
-    text_secondary: rgb(0x6E6E73),
-    text_tertiary: rgb(0xAEAEB2),
-    line: rgb(0xE5E5EA),
-    fill: rgb(0xF5F5F7),
-    hover: rgb(0xEBEBF0),
-    zebra: rgb(0xF7F7F9),
+    panel: rgb(0xEEF0F3),
+    text: rgb(0x14161A),
+    text_secondary: rgb(0x5A606B),
+    text_tertiary: rgb(0x9AA0AB),
+    line: rgb(0xDFE2E7),
+    outline: rgb(0xB9BFC9),
+    fill: rgb(0xEEF0F3),
+    hover: rgb(0xF4F5F7),
     raised: Color32::WHITE,
-    accent: rgb(0x0B5FCC),
-    accent_hover: rgb(0x0951B0),
-    accent_soft: rgb(0xE6EFFC),
+    accent: rgb(0x1F56D8),
+    accent_hover: rgb(0x1846B4),
+    accent_soft: rgb(0xE6EDFC),
     on_accent: Color32::WHITE,
-    on_accent_secondary: rgb(0xD6E4FA),
-    sidebar: rgb(0xF2F2F5),
-    sidebar_line: rgb(0xDCDCE1),
-    sidebar_row: rgb(0xE3E3E8),
-    intact_bg: rgb(0xE3F1E6),
-    intact_fg: rgb(0x1F6B34),
-    partial_bg: rgb(0xFDECD8),
-    partial_fg: rgb(0x8A4B0F),
+    square_intact: rgb(0x1F56D8),
+    square_partial: rgb(0xE08A00),
+    square_nothing: rgb(0xD3D8DF),
+    square_unscanned: rgb(0xB9BFC9),
+    intact_text: rgb(0x1A4CC2),
+    partial_text: rgb(0x8F5600),
 };
 
-/// Not an inversion: surfaces get lighter as they come forward, the accent
-/// brightens so it still stands out, and the badges keep their meaning.
+/// Not an inversion: surfaces get lighter as they come forward, and the blue
+/// and amber brighten so they still stand out.
 pub static DARK: Palette = Palette {
-    bg: rgb(0x1E1E20),
-    text: rgb(0xF2F2F7),
-    text_secondary: rgb(0x98989F),
-    text_tertiary: rgb(0x5E5E63),
-    line: rgb(0x38383C),
-    fill: rgb(0x2C2C2F),
-    hover: rgb(0x3A3A3D),
-    zebra: rgb(0x242426),
-    raised: rgb(0x5A5A5E),
-    accent: rgb(0x2F7DF6),
-    accent_hover: rgb(0x4A8FF8),
-    accent_soft: rgb(0x1B2D4A),
+    bg: rgb(0x16181C),
+    panel: rgb(0x1F2227),
+    text: rgb(0xF1F3F6),
+    text_secondary: rgb(0xA3A9B4),
+    text_tertiary: rgb(0x6B717C),
+    line: rgb(0x2E3239),
+    outline: rgb(0x474D58),
+    fill: rgb(0x282C33),
+    hover: rgb(0x20242A),
+    raised: rgb(0x454B56),
+    accent: rgb(0x2B66E8),
+    accent_hover: rgb(0x3D76F2),
+    accent_soft: rgb(0x1D2C4F),
     on_accent: Color32::WHITE,
-    on_accent_secondary: rgb(0xD6E4FA),
-    sidebar: rgb(0x28282B),
-    sidebar_line: rgb(0x3A3A3E),
-    sidebar_row: rgb(0x38383C),
-    intact_bg: rgb(0x1C3A25),
-    intact_fg: rgb(0x7FD49A),
-    partial_bg: rgb(0x44300F),
-    partial_fg: rgb(0xF2B866),
+    square_intact: rgb(0x5A8BFF),
+    square_partial: rgb(0xF0A434),
+    square_nothing: rgb(0x383D46),
+    square_unscanned: rgb(0x4A505B),
+    intact_text: rgb(0x8FB1FF),
+    partial_text: rgb(0xF2B866),
 };
 
 /// The palette for the appearance egui is drawing in right now.
@@ -124,8 +122,9 @@ pub fn colors(ctx: &egui::Context) -> &'static Palette {
 pub const PLAY_FILL: Color32 = Color32::from_black_alpha(150);
 pub const PLAY_TRIANGLE: Color32 = Color32::WHITE;
 
-pub const MARGIN: f32 = 32.0;
-pub const RADIUS: u8 = 10;
+/// Between the window's edge and its content.
+pub const MARGIN: f32 = 28.0;
+pub const RADIUS: u8 = 6;
 
 /// macOS draws its window buttons over our content (seamless title bar).
 pub const TITLEBAR_HEIGHT: f32 = if cfg!(target_os = "macos") { 28.0 } else { 0.0 };
@@ -163,7 +162,7 @@ fn style(theme: Theme, palette: &Palette) -> egui::Style {
         &mut v.widgets.open,
     ] {
         w.bg_stroke = Stroke::NONE;
-        w.corner_radius = CornerRadius::same(8);
+        w.corner_radius = CornerRadius::same(RADIUS);
         w.expansion = 0.0;
     }
     v.widgets.inactive.weak_bg_fill = palette.fill; // menu buttons match the search field

@@ -12,13 +12,13 @@ use eframe::egui;
 
 mod choose;
 mod desktop;
+mod drive_map;
 mod format;
 mod icons;
 #[cfg(target_os = "macos")]
 mod menu;
 mod results;
 mod scan;
-mod sidebar;
 #[cfg(test)]
 mod tests;
 mod theme;
@@ -31,6 +31,7 @@ use crate::source::drives::{self, Drive};
 
 use crate::recovery::{FoundFile, ScanUpdate, Source};
 use desktop::default_output_dir;
+use drive_map::DriveMap;
 use thumbnails::Thumbnails;
 use view::{Filter, Sort, ViewMode};
 
@@ -105,6 +106,7 @@ pub struct ReclaimerApp {
     /// The last filtered-and-sorted list, reused until something changes.
     view: std::cell::RefCell<Option<(ViewKey, Vec<usize>)>>,
     selected: Option<usize>,
+    map: DriveMap,
     thumbnails: Thumbnails,
 
     // Native dialogs run on their own threads so the window stays live.
@@ -159,6 +161,7 @@ impl ReclaimerApp {
                 .unwrap_or(ViewMode::List),
             view: Default::default(),
             selected: None,
+            map: DriveMap::default(),
             thumbnails: Thumbnails::new(&cc.egui_ctx),
             image_rx: None,
             folder_rx: None,

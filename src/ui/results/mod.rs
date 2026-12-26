@@ -1,70 +1,73 @@
-//! The results screen, laid out like a desktop utility: a sidebar with the
-//! scanned source, the filters and the scan's progress; a toolbar; the files
-//! as a list with columns (or a grid of thumbnails); a status bar; and an
+//! The results screen: the scan's progress and the map of the drive on top;
+//! then the files, as a list with columns or as photos by day; and an
 //! inspector that opens when a file is selected. Files appear while the scan
 //! runs.
 
 mod grid;
 mod inspector;
 mod list;
-mod sidebar;
+mod overview;
 mod toolbar;
 
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, Frame, Margin, Rect, ScrollArea, TextureHandle, Ui,
+    self, Align2, CornerRadius, Frame, Margin, Rect, ScrollArea, TextureHandle, Ui,
     load::SizedTexture, pos2, vec2,
 };
 
 use crate::media;
 use crate::recovery::FoundFile;
 use crate::ui::icons::{self, Icon};
-use crate::ui::sidebar::SIDEBAR_WIDTH;
 use crate::ui::theme::{
-    BODY, HEADING, Palette, SMALL, TITLEBAR_HEIGHT, colors, play_mark, regular, semibold, styled,
+    BODY, HEADING, MARGIN, Palette, SMALL, colors, play_mark, regular, semibold, styled, title_bar,
 };
 use crate::ui::thumbnails;
 use crate::ui::view::ViewMode;
 use crate::ui::{Phase, ReclaimerApp};
 use inspector::INSPECTOR_WIDTH;
 
-/// Space between the content area's edge and its text.
-const PADDING: f32 = 16.0;
-
 impl ReclaimerApp {
     pub(in crate::ui) fn results_screen(&mut self, ui: &mut Ui) {
         let palette = colors(ui.ctx());
-        egui::Panel::left("sidebar")
-            .exact_size(SIDEBAR_WIDTH)
-            .resizable(false)
-            .frame(Frame::NONE.fill(palette.sidebar))
-            .show_inside(ui, |ui| self.sidebar(ui));
-
-        egui::Panel::top("toolbar")
-            .frame(Frame::NONE.fill(palette.bg).inner_margin(Margin {
-                left: 16,
-                right: 16,
-                top: (TITLEBAR_HEIGHT + 10.0) as i8,
-                bottom: 10,
-            }))
-            .show_inside(ui, |ui| self.toolbar(ui));
-
+        let side = MARGIN as i8;
+        title_bar(ui);
+        // Second, as on the first screen: egui flashes a red outline in debug
+        // builds when what is in one place gets another id.
         egui::Panel::bottom("status")
             .frame(
                 Frame::NONE
                     .fill(palette.bg)
-                    .inner_margin(Margin::symmetric(16, 7)),
+                    .inner_margin(Margin::symmetric(side, 7)),
             )
             .show_inside(ui, |ui| self.status_bar(ui));
+
+        egui::Panel::top("overview")
+            .frame(
+                Frame::NONE
+                    .fill(palette.panel)
+                    .inner_margin(Margin::symmetric(side, 14)),
+            )
+            .show_separator_line(false)
+            .show_inside(ui, |ui| self.overview(ui));
+
+        egui::Panel::top("toolbar")
+            .frame(Frame::NONE.fill(palette.bg).inner_margin(Margin {
+                left: side,
+                right: side,
+                top: 8,
+                bottom: 0,
+            }))
+            .show_inside(ui, |ui| self.toolbar(ui));
 
         if let Some(index) = self.selected.filter(|&i| i < self.found.len()) {
             egui::Panel::right("inspector")
                 .exact_size(INSPECTOR_WIDTH)
                 .resizable(false)
-                .frame(
-                    Frame::NONE
-                        .fill(palette.bg)
-                        .inner_margin(Margin::symmetric(20, 0)),
-                )
+                .frame(Frame::NONE.fill(palette.bg).inner_margin(Margin {
+                    left: 20,
+                    right: side,
+                    top: 0,
+                    bottom: 0,
+                }))
                 .show_inside(ui, |ui| {
                     // Scrolls when the window is short, so the buttons stay reachable.
                     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -83,8 +86,8 @@ impl ReclaimerApp {
             });
     }
 
-    /// A photo or video's thumbnail filling `rect` (cropped to fit, like
-    /// Photos), or the file's icon on a gray square.
+    /// A photo or video's thumbnail filling `rect`, cropped to fit, or the
+    /// file's icon on gray.
     fn thumbnail(
         &mut self,
         ui: &Ui,
@@ -103,15 +106,16 @@ impl ReclaimerApp {
         match texture {
             Some(texture) => {
                 egui::Image::from_texture(SizedTexture::from_handle(texture))
-                    .uv(fill_uv(texture))
+                    .uv(fill_uv(texture, rect.aspect_ratio()))
                     .corner_radius(CornerRadius::same(radius))
                     .paint_at(ui, rect);
                 if media::is_video(&file.extension) {
                     play_mark(ui, rect);
                 }
             }
-            None if rect.width() < 40.0 => {
-                let icon = Rect::from_center_size(rect.center(), rect.size() * icon_scale);
+            None if rect.height() < 40.0 => {
+                let side = rect.height() * icon_scale;
+                let icon = Rect::from_center_size(rect.center(), vec2(side, side));
                 icons::paint(
                     ui.painter(),
                     icon,
@@ -157,31 +161,31 @@ impl ReclaimerApp {
     }
 }
 
-/// ("Intact" or "Partial", fill, text colour).
-fn state_badge(complete: bool, palette: &Palette) -> (&'static str, Color32, Color32) {
+/// "Intact" or "Partial", in the colour of its squares on the map.
+fn state(complete: bool, palette: &Palette) -> (&'static str, egui::Color32) {
     if complete {
-        ("Intact", palette.intact_bg, palette.intact_fg)
+        ("Intact", palette.intact_text)
     } else {
-        ("Partial", palette.partial_bg, palette.partial_fg)
+        ("Partial", palette.partial_text)
     }
 }
 
-/// The part of a texture that fills a square, cropping the longer side.
-fn fill_uv(texture: &TextureHandle) -> Rect {
-    let [tw, th] = texture.size().map(|v| v as f32);
-    if tw > th {
-        let m = (1.0 - th / tw) / 2.0;
-        Rect::from_min_max(pos2(m, 0.0), pos2(1.0 - m, 1.0))
+/// The middle part of a texture that has `aspect` (width / height).
+fn fill_uv(texture: &TextureHandle, aspect: f32) -> Rect {
+    let [width, height] = texture.size().map(|v| v as f32);
+    let ratio = width / height / aspect;
+    let (across, down) = if ratio > 1.0 {
+        (1.0 / ratio, 1.0)
     } else {
-        let m = (1.0 - tw / th) / 2.0;
-        Rect::from_min_max(pos2(0.0, m), pos2(1.0, 1.0 - m))
-    }
+        (1.0, ratio)
+    };
+    Rect::from_center_size(pos2(0.5, 0.5), vec2(across, down))
 }
 
 /// Icon + extension label, for files without a thumbnail.
 fn file_glyph(ui: &Ui, rect: Rect, file: &FoundFile, scale: f32) {
     let palette = colors(ui.ctx());
-    let side = rect.width() * scale;
+    let side = rect.width().min(rect.height()) * scale;
     let icon_rect = Rect::from_center_size(rect.center() - vec2(0.0, side * 0.2), vec2(side, side));
     icons::paint(
         ui.painter(),

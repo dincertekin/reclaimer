@@ -5,62 +5,76 @@ use eframe::egui::{
     StrokeKind, Ui, Vec2, vec2,
 };
 
-use super::{BODY, PLAY_FILL, PLAY_TRIANGLE, RADIUS, SMALL, colors, regular, semibold};
+use super::{
+    BODY, PLAY_FILL, PLAY_TRIANGLE, RADIUS, SMALL, TITLEBAR_HEIGHT, colors, regular, semibold,
+};
 use crate::ui::icons::{self, Icon};
 
 /// The one blue button per screen.
 pub fn primary_button(ui: &mut Ui, label: &str, size: Vec2, enabled: bool) -> Response {
     let palette = colors(ui.ctx());
-    let (fill, hover_fill, text) = if enabled {
-        (palette.accent, palette.accent_hover, palette.on_accent)
+    let look = if enabled {
+        ButtonLook {
+            fill: palette.accent,
+            hover: palette.accent_hover,
+            outline: Color32::TRANSPARENT,
+            text: palette.on_accent,
+        }
     } else {
-        (palette.line, palette.line, palette.text_tertiary)
+        ButtonLook {
+            fill: palette.fill,
+            hover: palette.fill,
+            outline: Color32::TRANSPARENT,
+            text: palette.text_tertiary,
+        }
     };
-    button(ui, label, size, enabled, fill, hover_fill, text)
+    button(ui, label, size, enabled, look)
 }
 
 /// Everything else.
-pub fn secondary_button(ui: &mut Ui, label: &str, size: Vec2, enabled: bool) -> Response {
+pub fn secondary_button(ui: &mut Ui, label: &str, size: Vec2) -> Response {
     let palette = colors(ui.ctx());
-    button(
-        ui,
-        label,
-        size,
-        enabled,
-        palette.fill,
-        palette.hover,
-        if enabled {
-            palette.text
-        } else {
-            palette.text_tertiary
-        },
-    )
+    let look = ButtonLook {
+        fill: palette.bg,
+        hover: palette.hover,
+        outline: palette.outline,
+        text: palette.text,
+    };
+    button(ui, label, size, true, look)
 }
 
-fn button(
-    ui: &mut Ui,
-    label: &str,
-    size: Vec2,
-    enabled: bool,
+struct ButtonLook {
     fill: Color32,
-    hover_fill: Color32,
+    hover: Color32,
+    outline: Color32,
     text: Color32,
-) -> Response {
+}
+
+fn button(ui: &mut Ui, label: &str, size: Vec2, enabled: bool, look: ButtonLook) -> Response {
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(size, sense);
-    let fill = if response.hovered() { hover_fill } else { fill };
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(RADIUS), fill);
+    let fill = if response.hovered() {
+        look.hover
+    } else {
+        look.fill
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(RADIUS),
+        fill,
+        Stroke::new(1.0_f32, look.outline),
+        StrokeKind::Inside,
+    );
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
         label,
         semibold(BODY),
-        text,
+        look.text,
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
     if enabled {
@@ -68,6 +82,34 @@ fn button(
     } else {
         response
     }
+}
+
+/// macOS draws its window buttons over our content, so the strip beside them
+/// is ours to fill. Windows and Linux have a title bar of their own.
+pub fn title_bar(ui: &mut Ui) {
+    if TITLEBAR_HEIGHT == 0.0 {
+        return;
+    }
+    const MARK: f32 = 13.0;
+    const GAP: f32 = 7.0;
+    let palette = colors(ui.ctx());
+    egui::Panel::top("title-bar")
+        .exact_size(TITLEBAR_HEIGHT)
+        .frame(egui::Frame::NONE.fill(palette.bg))
+        .show_inside(ui, |ui| {
+            let bar = ui.max_rect();
+            let name =
+                ui.painter()
+                    .layout_no_wrap("Reclaimer".to_owned(), semibold(SMALL), palette.text);
+            let width = MARK + GAP + name.size().x;
+            let mark = Rect::from_center_size(
+                egui::pos2(bar.center().x - (width - MARK) / 2.0, bar.center().y),
+                Vec2::splat(MARK),
+            );
+            icons::logo(ui.painter(), mark);
+            let name_corner = mark.right_center() + vec2(GAP, -name.size().y / 2.0);
+            ui.painter().galley(name_corner, name, palette.text);
+        });
 }
 
 const MENU_WIDTH: f32 = 196.0;
@@ -114,13 +156,11 @@ pub fn menu_separator(ui: &mut Ui) {
 
 /// Inline text that acts like a link.
 pub fn link(ui: &mut Ui, label: &str, size: f32) -> Response {
-    let color = colors(ui.ctx()).text;
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.into(), semibold(size), color);
-    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::click());
-    ui.painter().galley(rect.min, galley, color);
+    let color = colors(ui.ctx()).intact_text;
+    let text = egui::Label::new(styled(label, semibold(size), color));
+    let response = ui.add(text.selectable(false).sense(Sense::click()));
     if response.hovered() {
+        let rect = response.rect;
         ui.painter()
             .hline(rect.x_range(), rect.bottom(), Stroke::new(1.0_f32, color));
     }
@@ -151,22 +191,16 @@ pub fn text_truncated(
     rect
 }
 
-/// A small rounded label: "Intact", "Partial".
-pub fn badge(
-    ui: &Ui,
-    pos: Pos2,
-    align: egui::Align2,
-    text: &str,
-    fill: Color32,
-    color: Color32,
-) -> Rect {
+/// A few words on a small plate, to be readable on top of a picture.
+pub fn tag(ui: &Ui, pos: Pos2, align: egui::Align2, text: &str, color: Color32) -> Rect {
     let galley = ui
         .painter()
         .layout_no_wrap(text.into(), semibold(SMALL), color);
-    let rect = align.anchor_size(pos, galley.size() + Vec2::new(16.0, 6.0));
-    ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
+    let rect = align.anchor_size(pos, galley.size() + Vec2::new(14.0, 6.0));
+    let fill = colors(ui.ctx()).bg;
+    ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
     ui.painter()
-        .galley(rect.min + Vec2::new(8.0, 3.0), galley, color);
+        .galley(rect.min + Vec2::new(7.0, 3.0), galley, color);
     rect
 }
 

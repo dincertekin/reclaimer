@@ -9,6 +9,7 @@ mod output;
 mod phone;
 
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -48,8 +49,11 @@ pub struct FoundFile {
     pub kind: String,
     /// Lowercase, without the dot.
     pub extension: String,
-    /// Where it was found on the source. Phones and backups have no offsets.
-    pub offset: Option<u64>,
+    /// Where its content is on the source: one stretch, or several when it was
+    /// in pieces. Read from the source, so it may point past the end. Empty
+    /// for phones and backups, which give files rather than a disk to read,
+    /// and for tiny files kept inside the file system's own records.
+    pub places: Vec<Range<u64>>,
     pub size: u64,
     pub filename: String,
     /// Where the recovered copy was saved.
