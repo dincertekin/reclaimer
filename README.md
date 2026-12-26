@@ -129,8 +129,7 @@ systems, carving and phones. Contributions are welcome: start with
 [CONTRIBUTING.md](CONTRIBUTING.md). Please report security issues
 [privately](SECURITY.md).
 
-**Coming next:** signed apps, and asking for administrator rights
-automatically on Windows and Linux.
+**Coming next:** signed apps.
 
 ## License
 

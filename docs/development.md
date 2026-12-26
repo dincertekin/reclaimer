@@ -33,7 +33,7 @@ src/
 ├── source/
 │   ├── mod.rs           # BlockSource trait, FileSource, Piece + save()
 │   ├── window.rs        # read-ahead buffer: few large aligned reads
-│   └── drives/          # list and open physical drives: macos.rs, windows.rs, linux.rs
+│   └── drives/          # list and open physical drives, with the system's permission
 ├── fs/                  # deleted files by name: partitions, fat, exfat, ntfs;
 │                        # unsupported.rs names the file systems we can't read
 ├── scanner/

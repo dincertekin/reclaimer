@@ -41,7 +41,7 @@ jobs:
           **Opening it the first time.** These builds aren't signed by Apple or Microsoft yet, so your computer asks first:
 
           - **Mac:** unzip, drag Reclaimer to Applications, then right-click it and choose **Open**. If macOS still refuses, open **System Settings → Privacy & Security** and click **Open Anyway**.
-          - **Windows:** if you see "Windows protected your PC", click **More info**, then **Run anyway**. To scan a drive, right-click Reclaimer and choose **Run as administrator**.
+          - **Windows:** if you see "Windows protected your PC", click **More info**, then **Run anyway**. Windows asks for administrator rights when you scan a drive.
           - **Linux:** unpack the folder and run `./install.sh`: Reclaimer appears in your applications menu.
           EOF
           # A draft left by an earlier, failed run is reused.

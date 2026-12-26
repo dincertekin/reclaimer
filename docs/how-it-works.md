@@ -59,9 +59,11 @@ the results say so.
 
 Drives are only ever opened **read-only**, and unreadable (bad) sectors are
 skipped instead of stopping the scan. A file with bad sectors is saved with
-zeros in their place and marked **Partial**. Reclaimer refuses to save recovered
-files onto the drive being scanned, because that could overwrite the very
-files you want back.
+zeros in their place and marked **Partial**. A failing drive can take seconds
+to give up on one sector, so after a minute of that Reclaimer skips the rest of
+that 4 MB area, and tells you that parts of the drive can't be read. Reclaimer
+refuses to save recovered files onto the drive being scanned, because that
+could overwrite the very files you want back.
 
 ## Phones
 
@@ -143,8 +145,12 @@ spills into extension records. Reclaimer doesn't list these by name yet.
 | Platform | Drives | Phones |
 |----------|--------|--------|
 | macOS | The system password prompt appears when you scan a drive | iPhone: tap **Trust**. Backups need **Full Disk Access** (the app offers a shortcut). Android: macOS's camera service is asked to step aside; quit Photos, Image Capture and Android File Transfer if they're open |
-| Windows | Run Reclaimer as administrator | iPhone: install **Apple Devices** (or iTunes) from the Microsoft Store. Android: works with Windows' own MTP support |
-| Linux | Run with `sudo`, or join the `disk` group | iPhone: install `usbmuxd`. Android: allow USB access with a udev rule: `SUBSYSTEM=="usb", MODE="0666"` in `/etc/udev/rules.d/99-mtp.rules`, then `sudo udevadm control --reload-rules` |
+| Windows | Windows asks for administrator rights when you scan a drive | iPhone: install **Apple Devices** (or iTunes) from the Microsoft Store. Android: works with Windows' own MTP support |
+| Linux | The system password prompt appears when you scan a drive. It needs `pkexec` (polkit), which most desktops have; without it, run Reclaimer with `sudo` | iPhone: install `usbmuxd`. Android: allow USB access with a udev rule: `SUBSYSTEM=="usb", MODE="0666"` in `/etc/udev/rules.d/99-mtp.rules`, then `sudo udevadm control --reload-rules` |
+
+Only opening the drive uses those rights, and only for reading. The rest of
+Reclaimer runs as a normal app: on Windows and Linux, a second copy of it opens
+the drive, hands it over and exits.
 
 iPhone backups live in `~/Library/Application Support/MobileSync/Backup`
 (macOS) and `%APPDATA%\Apple Computer\MobileSync\Backup` or
