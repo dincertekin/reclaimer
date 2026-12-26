@@ -6,12 +6,17 @@ use std::path::Path;
 
 use super::{FoundFile, Reporter, ScanUpdate, output};
 use crate::media::{Category, extension_of, kind_name};
-use crate::phone::iphone::{self, Backup};
+use crate::phone::iphone::{Backup, Manifest};
 use crate::phone::messages::{self, Message};
 
 pub(super) fn recover(backup: &Backup, output_dir: &Path, reporter: &Reporter) -> io::Result<()> {
-    reporter.send(ScanUpdate::Stage("Reading the backup\u{2026}"));
-    let files = iphone::files(backup)?;
+    reporter.send(ScanUpdate::Stage(if backup.encrypted {
+        "Unlocking the backup\u{2026}"
+    } else {
+        "Reading the backup\u{2026}"
+    }));
+    let manifest = Manifest::open(backup)?;
+    let files = manifest.files();
 
     let folder = output::create_scan_folder(output_dir, &backup.device)?;
     reporter.send(ScanUpdate::Started {
@@ -26,9 +31,9 @@ pub(super) fn recover(backup: &Backup, output_dir: &Path, reporter: &Reporter) -
         }
         let path = output::destination(&folder, &file.folder, &file.name)?;
         // An interrupted backup can lack some files: skip those, keep going.
-        if std::fs::copy(&file.stored, &path).is_err() {
+        let Ok(whole) = file.save(&path) else {
             continue;
-        }
+        };
         let extension = extension_of(&file.name);
         reporter.send(ScanUpdate::Found(FoundFile {
             kind: kind_name(&extension),
@@ -36,7 +41,7 @@ pub(super) fn recover(backup: &Backup, output_dir: &Path, reporter: &Reporter) -
             offset: None,
             size: file.size,
             filename: output::file_name(&path),
-            complete: output::content_matches_name(&path, &extension)?,
+            complete: whole && output::content_matches_name(&path, &extension)?,
             path,
             extension,
             folder: Some(file.folder.clone()),
@@ -48,15 +53,20 @@ pub(super) fn recover(backup: &Backup, output_dir: &Path, reporter: &Reporter) -
     }
 
     reporter.send(ScanUpdate::Stage("Looking for deleted messages\u{2026}"));
-    recover_messages(backup, &folder, reporter)
+    recover_messages(backup, &manifest, &folder, reporter)
 }
 
 /// Writes the deleted messages of each app, if there are any, to a text file.
-fn recover_messages(backup: &Backup, scan_folder: &Path, reporter: &Reporter) -> io::Result<()> {
+fn recover_messages(
+    backup: &Backup,
+    manifest: &Manifest,
+    scan_folder: &Path,
+    reporter: &Reporter,
+) -> io::Result<()> {
     // A damaged database shouldn't cost what was already saved.
-    let imessages = iphone::deleted_messages(backup).unwrap_or_default();
+    let imessages = manifest.deleted_messages().unwrap_or_default();
     save_messages("Messages", &imessages, backup, scan_folder, reporter)?;
-    let whatsapp = iphone::deleted_whatsapp_messages(backup).unwrap_or_default();
+    let whatsapp = manifest.deleted_whatsapp_messages().unwrap_or_default();
     save_messages("WhatsApp", &whatsapp, backup, scan_folder, reporter)
 }
 

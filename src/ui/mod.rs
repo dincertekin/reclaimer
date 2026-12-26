@@ -76,6 +76,8 @@ pub struct ReclaimerApp {
     drives_rx: Option<mpsc::Receiver<Listing>>,
     drives_listed: Option<Instant>,
     output_dir: PathBuf,
+    /// For the chosen backup, if it's encrypted. Never saved.
+    password: String,
     error: Option<String>,
 
     // Scanning
@@ -125,6 +127,7 @@ impl ReclaimerApp {
             drives_rx: None,
             drives_listed: None,
             output_dir,
+            password: String::new(),
             error: None,
             phase: Phase::Choose,
             found: Vec::new(),
@@ -207,6 +210,7 @@ impl ReclaimerApp {
 
     fn set_source(&mut self, source: Source) {
         self.source = Some(source);
+        self.password.clear();
         self.error = None;
     }
 
@@ -370,7 +374,10 @@ impl ReclaimerApp {
         };
         for update in updates {
             match update {
-                ScanUpdate::Started { folder } => self.scan_folder = Some(folder),
+                ScanUpdate::Started { folder } => {
+                    self.scan_folder = Some(folder);
+                    self.password.clear(); // it worked: no need to keep it
+                }
                 ScanUpdate::Progress { done, total } => self.progress = (done, total),
                 ScanUpdate::Found(file) => self.found.push(file),
                 ScanUpdate::Stage(stage) => self.stage = stage,

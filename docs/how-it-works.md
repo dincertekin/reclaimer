@@ -87,6 +87,12 @@ Camera Roll (Recently Deleted included), Messages attachments and WhatsApp
 media. Its files are stored under hashed names; Reclaimer reads the backup's
 index (`Manifest.db`) to give each one its real name and folder.
 
+**Encrypted iPhone backups.** These need the password that was set in Finder or
+iTunes. Every file has its own key, and the password unlocks those keys, so
+there's no way in without it. Apple makes checking a password slow on purpose:
+it takes a few seconds. Reclaimer doesn't save the password. The recovered
+files it saves aren't encrypted.
+
 **Deleted messages in iPhone backups.** Messages keeps every text and
 iMessage in an SQLite database, `sms.db`, and the backup has a copy.
 Deleting a message doesn't erase its row straight away. SQLite marks the

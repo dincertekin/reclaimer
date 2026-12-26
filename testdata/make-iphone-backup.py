@@ -8,9 +8,10 @@
 #       sms.db:      messages, three deleted and one in Recently Deleted
 #       ChatStorage.sqlite: WhatsApp messages, four deleted (one with its chat)
 #       plus a settings file that is not a photo or attachment
-#   00008110-000F00DFEEDBEEF01/  an encrypted backup (listed, not readable)
+#   00008110-000F00DFEEDBEEF01/  an encrypted backup; its password is "test".
+#       The encryption is done by Python's hashlib and the openssl command.
 #   python3 testdata/make-iphone-backup.py
-import datetime, hashlib, os, plistlib, shutil, sqlite3
+import datetime, hashlib, os, plistlib, shutil, sqlite3, struct, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "iphone-backups")
@@ -21,7 +22,7 @@ photo1, photo2 = image[1024:1024 + 94978], image[102400:102400 + 42355]
 pdf = b"%PDF-1.4\n1 0 obj <<>> endobj\ntrailer <<>>\n%%EOF\n"
 modified = 1793990100  # 6 Nov 2026 18:35 UTC
 
-def info(udid, encrypted):
+def info(udid, encrypted, manifest={}):
     d = os.path.join(ROOT, udid)
     os.makedirs(d)
     plistlib.dump({
@@ -32,18 +33,22 @@ def info(udid, encrypted):
         "Unique Identifier": udid,
         "Last Backup Date": datetime.datetime(2026, 11, 3, 20, 15, tzinfo=datetime.timezone.utc),
     }, open(os.path.join(d, "Info.plist"), "wb"))
-    plistlib.dump({"IsEncrypted": encrypted, "Version": "10.0"}, open(os.path.join(d, "Manifest.plist"), "wb"))
+    plistlib.dump({"IsEncrypted": encrypted, "Version": "10.0", **manifest}, open(os.path.join(d, "Manifest.plist"), "wb"))
     return d
 
-def file_blob(path, size):
+def file_blob(path, size, key=None):
     # What iOS stores per file: an NSKeyedArchiver archive of an MBFile.
+    # In an encrypted backup the record points to one more object, its key.
+    extra = {"EncryptionKey": plistlib.UID(4), "ProtectionClass": key[0]} if key else {}
+    objects = [{"NS.data": key, "$class": plistlib.UID(5)},
+               {"$classname": "NSMutableData", "$classes": ["NSMutableData", "NSData", "NSObject"]}] if key else []
     return plistlib.dumps({
         "$version": 100000, "$archiver": "NSKeyedArchiver", "$top": {"root": plistlib.UID(1)},
         "$objects": ["$null",
                      {"$class": plistlib.UID(3), "RelativePath": plistlib.UID(2), "Size": size,
-                      "LastModified": modified, "Birth": modified, "Mode": 0o100644},
+                      "LastModified": modified, "Birth": modified, "Mode": 0o100644, **extra},
                      path,
-                     {"$classname": "MBFile", "$classes": ["MBFile", "NSObject"]}],
+                     {"$classname": "MBFile", "$classes": ["MBFile", "NSObject"]}] + objects,
     }, fmt=plistlib.FMT_BINARY)
 
 # --- the ordinary backup -------------------------------------------------
@@ -151,19 +156,74 @@ entries = [
     ("HomeDomain", "Library/Preferences/com.apple.example.plist", 1, b"<plist/>"),
     ("HomeDomain", "Library/SMS/sms.db", 1, sms),
 ]
-m = sqlite3.connect(os.path.join(d, "Manifest.db"))
-m.execute("CREATE TABLE Files (fileID TEXT PRIMARY KEY, domain TEXT, relativePath TEXT, flags INTEGER, file BLOB)")
-m.execute("CREATE TABLE Properties (key TEXT PRIMARY KEY, value BLOB)")
-for domain, path, flags, data in entries:
-    file_id = hashlib.sha1(f"{domain}-{path}".encode()).hexdigest()
-    m.execute("INSERT INTO Files VALUES (?, ?, ?, ?, ?)",
-              (file_id, domain, path, flags, file_blob(path, len(data) if data else 0)))
-    if data is not None:
-        os.makedirs(os.path.join(d, file_id[:2]), exist_ok=True)
-        open(os.path.join(d, file_id[:2], file_id), "wb").write(data)
-m.commit(); m.close()
+def write_files(d, entries, lock=None):
+    """Writes the files and Manifest.db. `lock` returns a file's stored key and its encrypted bytes."""
+    m = sqlite3.connect(os.path.join(d, "Manifest.db"))
+    m.execute("CREATE TABLE Files (fileID TEXT PRIMARY KEY, domain TEXT, relativePath TEXT, flags INTEGER, file BLOB)")
+    m.execute("CREATE TABLE Properties (key TEXT PRIMARY KEY, value BLOB)")
+    for domain, path, flags, data in entries:
+        file_id = hashlib.sha1(f"{domain}-{path}".encode()).hexdigest()
+        size, key = len(data) if data else 0, None
+        if lock and data is not None:
+            key, data = lock(path, data)
+        m.execute("INSERT INTO Files VALUES (?, ?, ?, ?, ?)",
+                  (file_id, domain, path, flags, file_blob(path, size, key)))
+        if data is not None:
+            os.makedirs(os.path.join(d, file_id[:2]), exist_ok=True)
+            open(os.path.join(d, file_id[:2], file_id), "wb").write(data)
+    m.commit(); m.close()
+
+write_files(d, entries)
 
 # --- the encrypted backup -------------------------------------------------
-d = info("00008110-000F00DFEEDBEEF01", True)
-open(os.path.join(d, "Manifest.db"), "wb").write(os.urandom(4096))
+def aes(mode, key, data, *options):
+    return subprocess.run(["openssl", "enc", f"-aes-256-{mode}", "-K", key.hex(), *options],
+                          input=data, stdout=subprocess.PIPE, check=True).stdout
+
+def encrypt(key, data):
+    return aes("cbc", key, data, "-iv", "00" * 16)  # padded to whole blocks
+
+def wrap(kek, key):  # RFC 3394
+    a, r = b"\xa6" * 8, [key[i:i + 8] for i in range(0, 32, 8)]
+    for t in range(1, 25):
+        i = (t - 1) % 4
+        b = aes("ecb", kek, a + r[i], "-nopad")
+        a, r[i] = (int.from_bytes(b[:8], "big") ^ t).to_bytes(8, "big"), b[8:]
+    return a + b"".join(r)
+
+def secret(label, size=32):  # fixed, so the fixture comes out the same each time
+    return hashlib.sha256(label.encode()).digest()[:size]
+
+def tag(name, value):
+    value = struct.pack(">I", value) if isinstance(value, int) else value
+    return name + struct.pack(">I", len(value)) + value
+
+# Real backups use 10,000,000 and 10,000 rounds; that would make tests slow.
+first_rounds, rounds = 2000, 1000
+first = hashlib.pbkdf2_hmac("sha256", b"test", secret("first salt", 20), first_rounds)
+password_key = hashlib.pbkdf2_hmac("sha1", first, secret("salt", 20), rounds, 32)
+keybag = (tag(b"VERS", 5) + tag(b"TYPE", 1) + tag(b"UUID", secret("keybag", 16)) + tag(b"HMCK", secret("hmck", 40))
+          + tag(b"WRAP", 1) + tag(b"SALT", secret("salt", 20)) + tag(b"ITER", rounds)
+          + tag(b"DPWT", 1) + tag(b"DPIC", first_rounds) + tag(b"DPSL", secret("first salt", 20)))
+# Class 11 is wrapped with the phone's own key (WRAP 1), not the password.
+for number, wrapping in [(1, 2), (3, 2), (4, 2), (11, 1)]:
+    kek = password_key if wrapping == 2 else secret("phone")
+    keybag += (tag(b"UUID", secret(f"uuid {number}", 16)) + tag(b"CLAS", number) + tag(b"WRAP", wrapping)
+               + tag(b"KTYP", 0) + tag(b"WPKY", wrap(kek, secret(f"class {number}"))))
+
+def lock(path, data):
+    number = 11 if path.endswith("Locked.jpg") else 4 if path.endswith(".pdf") else 3
+    key = secret(path)
+    return struct.pack("<I", number) + wrap(secret(f"class {number}"), key), encrypt(key, data)
+
+d = info("00008110-000F00DFEEDBEEF01", True, {
+    "BackupKeyBag": keybag,
+    "ManifestKey": struct.pack("<I", 4) + wrap(secret("class 4"), secret("manifest")),
+})
+left_out = ("IMG_0001.JPG", "9f8e2d1c.jpg", "example.plist")  # to keep it small
+write_files(d, [e for e in entries if not e[1].endswith(left_out)]
+            + [("CameraRollDomain", "Media/DCIM/100APPLE/Locked.jpg", 1, b"locked")], lock)
+manifest = os.path.join(d, "Manifest.db")
+data = open(manifest, "rb").read()
+open(manifest, "wb").write(encrypt(secret("manifest"), data))
 print("made", ROOT)

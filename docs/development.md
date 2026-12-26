@@ -40,7 +40,8 @@ src/
 │   ├── mod.rs           # carving: scan() finds files by content
 │   └── formats/         # one carver per format; FORMATS table in mod.rs
 ├── phone/               # iphone_usb.rs, android.rs (cable), iphone.rs (backups),
-│                        # messages.rs, whatsapp.rs (deleted messages in a backup)
+│                        # messages.rs, whatsapp.rs (deleted messages in a backup),
+│                        # keybag.rs (encrypted backups)
 ├── sqlite/
 │   ├── mod.rs           # small read-only SQLite reader, with write-ahead logs
 │   ├── record.rs        # decoding a row's bytes
@@ -73,6 +74,7 @@ src/
 | `open` | Opens recovered files with the default app |
 | `image` | App icon and thumbnails (PNG, JPEG, GIF); HEIC, AVIF and RAW thumbnails come from the system (`sips` on macOS, WIC on Windows, `heif-convert` on Linux) |
 | `plist`, `libc` | iPhone backups, `diskutil` output; disk ioctls, `authopen`, local time |
+| `aes`, `aes-kw`, `cbc`, `pbkdf2`, `sha1`, `sha2` | Encrypted iPhone backups ([RustCrypto](https://github.com/RustCrypto)) |
 | `idevice` | iPhone over USB: usbmuxd, pairing, AFC (TLS via `ring`) |
 | `mtp-rs` | Android over USB (MTP; Windows' own MTP stack on Windows) |
 | `tokio` | A small runtime for the two async phone libraries |
@@ -98,7 +100,7 @@ itself:
 | NTFS volume | built by hand in the tests (nothing here can format NTFS) | — |
 | `testdata/sqlite-*.db`: a table tree, a write-ahead log, deleted rows | SQLite | `testdata/make-sqlite.py` |
 | `photo.heic`, `photo.tif` | `sips` | — |
-| `testdata/iphone-backups/` | Python, in Finder's backup layout | `testdata/make-iphone-backup.py` |
+| `testdata/iphone-backups/` | Python and `openssl`, in Finder's backup layout | `testdata/make-iphone-backup.py` |
 
 Parsers must never crash on damaged data. The `never_panic` tests damage
 the fixtures at random (with a fixed seed, so failures reproduce) and feed

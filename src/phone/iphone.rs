@@ -5,14 +5,20 @@
 //! one back to its domain ("CameraRollDomain") and path on the phone
 //! ("Media/DCIM/100APPLE/IMG_0001.HEIC"). The Photos library database in
 //! the backup says which photos are in Recently Deleted.
+//!
+//! In an encrypted backup every file, Manifest.db included, has its own key
+//! (see `keybag`).
 
 use std::collections::HashSet;
+use std::fmt;
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use plist::{Dictionary, Value as Plist};
 
 use crate::fs::Modified;
+use crate::phone::keybag::{self, Key, Keys};
 use crate::phone::messages::{self, Message};
 use crate::phone::whatsapp;
 use crate::sqlite::{Database, Table};
@@ -23,8 +29,20 @@ pub struct Backup {
     pub device: String,
     pub model: String,
     pub date: Option<Modified>,
-    /// Encrypted backups need their password, which we can't ask for yet.
     pub encrypted: bool,
+    /// What the user typed to open an encrypted backup.
+    pub password: Password,
+}
+
+/// A backup's password. Its debug text leaves it out, so it can't end up in a
+/// log by accident.
+#[derive(Clone, Default, PartialEq)]
+pub struct Password(pub String);
+
+impl fmt::Debug for Password {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("Password(\u{2026})")
+    }
 }
 
 /// A file in a backup worth recovering.
@@ -38,6 +56,25 @@ pub struct BackupFile {
     pub size: u64,
     pub modified: Option<Modified>,
     pub recently_deleted: bool,
+    /// What it's encrypted with, in an encrypted backup.
+    key: Option<Key>,
+}
+
+impl BackupFile {
+    /// Saves a readable copy at `path`. False if the backup's copy was cut
+    /// short.
+    pub fn save(&self, path: &Path) -> io::Result<bool> {
+        let Some(key) = &self.key else {
+            std::fs::copy(&self.stored, path)?;
+            return Ok(true);
+        };
+        let mut from = File::open(&self.stored)?;
+        let written = keybag::decrypt(key, &mut from, &mut File::create(path)?, self.size)
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(path); // half-written
+            })?;
+        Ok(written == self.size)
+    }
 }
 
 /// Where each platform's backup software keeps backups.
@@ -110,6 +147,7 @@ fn read_backup(dir: &Path) -> Option<Backup> {
             .and_then(|m| m.get("IsEncrypted"))
             .and_then(Plist::as_boolean)
             .unwrap_or(false),
+        password: Password::default(),
     })
 }
 
@@ -124,9 +162,11 @@ const PHOTOS_LIBRARY: &str = "Media/PhotoData/Photos.sqlite";
 const MESSAGES_DB: &str = "Library/SMS/sms.db";
 const WHATSAPP_DB: &str = "ChatStorage.sqlite";
 
-/// The backup's file list: Manifest.db's Files table.
-struct Manifest<'a> {
-    backup: &'a Backup,
+/// An open backup: its file list, from Manifest.db's Files table.
+pub struct Manifest {
+    folder: PathBuf,
+    /// Only in an encrypted backup.
+    keys: Option<Keys>,
     table: Table,
     id: usize,
     domain: usize,
@@ -135,20 +175,21 @@ struct Manifest<'a> {
     meta: usize,
 }
 
-impl<'a> Manifest<'a> {
-    fn open(backup: &'a Backup) -> io::Result<Self> {
+impl Manifest {
+    /// Opens a backup, with its password if it's encrypted. That takes a few
+    /// seconds.
+    pub fn open(backup: &Backup) -> io::Result<Self> {
+        let mut database = std::fs::read(backup.path.join("Manifest.db"))?;
+        let mut keys = None;
         if backup.encrypted {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                format!(
-                    "The backup of {} is encrypted. Reading encrypted backups \
-                     isn\u{2019}t supported yet.",
-                    backup.device
-                ),
-            ));
+            let (unlocked, database_key) = unlock(backup)?;
+            // Before iOS 10.2, Manifest.db itself wasn't encrypted.
+            if let Some(key) = database_key {
+                database = decrypt_all(&key, &database, database.len() as u64)?;
+            }
+            keys = Some(unlocked);
         }
-        let table =
-            Database::open(std::fs::read(backup.path.join("Manifest.db"))?)?.table("Files")?;
+        let table = Database::open(database)?.table("Files")?;
         let [id, domain, path, flags, meta] = ["fileID", "domain", "relativePath", "flags", "file"]
             .map(|c| {
                 table.column(c).ok_or_else(|| {
@@ -159,7 +200,8 @@ impl<'a> Manifest<'a> {
                 })
             });
         Ok(Self {
-            backup,
+            folder: backup.path.clone(),
+            keys,
             table,
             id: id?,
             domain: domain?,
@@ -171,8 +213,7 @@ impl<'a> Manifest<'a> {
 
     /// Where the backup stores a file, by its SHA-1 name.
     fn stored(&self, file_id: &str) -> PathBuf {
-        self.backup
-            .path
+        self.folder
             .join(file_id.get(..2).unwrap_or(""))
             .join(file_id)
     }
@@ -182,118 +223,159 @@ impl<'a> Manifest<'a> {
         let row = self.table.rows.iter().find(|r| {
             r[self.domain].as_text() == Some(domain) && r[self.path].as_text() == Some(path)
         })?;
-        std::fs::read(self.stored(row[self.id].as_text()?)).ok()
+        let bytes = std::fs::read(self.stored(row[self.id].as_text()?)).ok()?;
+        let Some(keys) = &self.keys else {
+            return Some(bytes);
+        };
+        let metadata = file_metadata(row[self.meta].as_blob()?);
+        let key = keys.file_key(&metadata.key?)?;
+        decrypt_all(&key, &bytes, metadata.size?).ok()
     }
-}
 
-/// The photos, videos and attachments in a backup.
-pub fn files(backup: &Backup) -> io::Result<Vec<BackupFile>> {
-    let manifest = Manifest::open(backup)?;
-    let (id, domain, path, flags, meta) = (
-        manifest.id,
-        manifest.domain,
-        manifest.path,
-        manifest.flags,
-        manifest.meta,
-    );
+    /// The database at `path` in `domain`, and its write-ahead log.
+    fn read_database(&self, domain: &str, path: &str) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+        let wal = self.read(domain, &format!("{path}-wal"));
+        Some((self.read(domain, path)?, wal))
+    }
 
-    // Which Camera Roll files are in Recently Deleted.
-    let wal = manifest.read("CameraRollDomain", &format!("{PHOTOS_LIBRARY}-wal"));
-    let trashed = manifest
-        .read("CameraRollDomain", PHOTOS_LIBRARY)
-        .map(|db| recently_deleted_in(db, wal.as_deref()))
-        .unwrap_or_default();
+    /// The photos, videos and attachments in the backup.
+    pub fn files(&self) -> Vec<BackupFile> {
+        // Which Camera Roll files are in Recently Deleted.
+        let trashed = self
+            .read_database("CameraRollDomain", PHOTOS_LIBRARY)
+            .map(|(db, wal)| recently_deleted_in(db, wal.as_deref()))
+            .unwrap_or_default();
 
-    let mut files = Vec::new();
-    for row in &manifest.table.rows {
-        let (Some(file_id), Some(row_domain), Some(row_path)) = (
-            row[id].as_text(),
-            row[domain].as_text(),
-            row[path].as_text(),
-        ) else {
-            continue;
-        };
-        if row[flags].as_int() != Some(1) {
-            continue; // folders and links
-        }
-        let Some(&(_, prefix, folder)) = KINDS
-            .iter()
-            .find(|(d, p, _)| *d == row_domain && row_path.starts_with(p))
-        else {
-            continue;
-        };
-        let name = row_path.rsplit('/').next().unwrap_or(row_path).to_string();
-        if name.starts_with('.') {
-            continue;
-        }
-        // Camera Roll keeps its subfolders (100APPLE, ...); attachments are flattened.
-        let folder = match row_domain {
-            "CameraRollDomain" => {
-                let inside = row_path[prefix.len()..]
-                    .rsplit_once('/')
-                    .map_or("", |(dir, _)| dir);
-                if inside.is_empty() {
-                    folder.to_string()
-                } else {
-                    format!("{folder}/{inside}")
-                }
+        let mut files = Vec::new();
+        for row in &self.table.rows {
+            let (Some(file_id), Some(row_domain), Some(row_path)) = (
+                row[self.id].as_text(),
+                row[self.domain].as_text(),
+                row[self.path].as_text(),
+            ) else {
+                continue;
+            };
+            if row[self.flags].as_int() != Some(1) {
+                continue; // folders and links
             }
-            _ => folder.to_string(),
-        };
-        let file = manifest.stored(file_id);
-        let (size, modified) = row[meta].as_blob().map(file_metadata).unwrap_or_default();
-        let size = size
-            .or_else(|| std::fs::metadata(&file).ok().map(|m| m.len()))
-            .unwrap_or(0);
-        files.push(BackupFile {
-            recently_deleted: row_domain == "CameraRollDomain"
-                && trashed.contains(row_path.trim_start_matches("Media/")),
-            stored: file,
-            name,
-            folder,
-            size,
-            modified,
-        });
+            let Some(&(_, prefix, folder)) = KINDS
+                .iter()
+                .find(|(d, p, _)| *d == row_domain && row_path.starts_with(p))
+            else {
+                continue;
+            };
+            let name = row_path.rsplit('/').next().unwrap_or(row_path).to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            // Camera Roll keeps its subfolders (100APPLE, ...); attachments are flattened.
+            let folder = match row_domain {
+                "CameraRollDomain" => {
+                    let inside = row_path[prefix.len()..]
+                        .rsplit_once('/')
+                        .map_or("", |(dir, _)| dir);
+                    if inside.is_empty() {
+                        folder.to_string()
+                    } else {
+                        format!("{folder}/{inside}")
+                    }
+                }
+                _ => folder.to_string(),
+            };
+            let stored = self.stored(file_id);
+            let metadata = row[self.meta]
+                .as_blob()
+                .map(file_metadata)
+                .unwrap_or_default();
+            let key = match &self.keys {
+                None => None,
+                Some(keys) => match metadata.key.and_then(|key| keys.file_key(&key)) {
+                    Some(key) => Some(key),
+                    None => continue, // locked to the phone itself
+                },
+            };
+            let size = metadata
+                .size
+                .or_else(|| std::fs::metadata(&stored).ok().map(|m| m.len()))
+                .unwrap_or(0);
+            files.push(BackupFile {
+                recently_deleted: row_domain == "CameraRollDomain"
+                    && trashed.contains(row_path.trim_start_matches("Media/")),
+                stored,
+                name,
+                folder,
+                size,
+                modified: metadata.modified,
+                key,
+            });
+        }
+        files
     }
-    Ok(files)
+
+    /// Deleted messages from the backup's Messages database, oldest first.
+    /// A backup without one has none.
+    pub fn deleted_messages(&self) -> io::Result<Vec<Message>> {
+        match self.read_database("HomeDomain", MESSAGES_DB) {
+            Some((db, wal)) => messages::deleted_messages(db, wal.as_deref()),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// The same from WhatsApp's database.
+    pub fn deleted_whatsapp_messages(&self) -> io::Result<Vec<Message>> {
+        match self.read_database(WHATSAPP_DOMAIN, WHATSAPP_DB) {
+            Some((db, wal)) => whatsapp::deleted_messages(db, wal.as_deref()),
+            None => Ok(Vec::new()),
+        }
+    }
 }
 
-/// Deleted messages from the backup's Messages database, oldest first.
-/// A backup without one has none.
-pub fn deleted_messages(backup: &Backup) -> io::Result<Vec<Message>> {
-    let manifest = Manifest::open(backup)?;
-    let Some(db) = manifest.read("HomeDomain", MESSAGES_DB) else {
-        return Ok(Vec::new());
-    };
-    let wal = manifest.read("HomeDomain", &format!("{MESSAGES_DB}-wal"));
-    messages::deleted_messages(db, wal.as_deref())
-}
-
-/// The same from WhatsApp's database.
-pub fn deleted_whatsapp_messages(backup: &Backup) -> io::Result<Vec<Message>> {
-    let manifest = Manifest::open(backup)?;
-    let Some(db) = manifest.read(WHATSAPP_DOMAIN, WHATSAPP_DB) else {
-        return Ok(Vec::new());
-    };
-    let wal = manifest.read(WHATSAPP_DOMAIN, &format!("{WHATSAPP_DB}-wal"));
-    whatsapp::deleted_messages(db, wal.as_deref())
-}
-
-/// Size and modification time from a file's archived metadata (an
-/// NSKeyedArchiver property list whose second object is the file record).
-fn file_metadata(blob: &[u8]) -> (Option<u64>, Option<Modified>) {
-    let record = Plist::from_reader(io::Cursor::new(blob))
+/// An encrypted backup's keys, and the one for Manifest.db if it has one.
+fn unlock(backup: &Backup) -> io::Result<(Keys, Option<Key>)> {
+    let invalid = |what: &str| io::Error::new(io::ErrorKind::InvalidData, what.to_string());
+    let manifest = Plist::from_file(backup.path.join("Manifest.plist"))
         .ok()
         .and_then(Plist::into_dictionary)
-        .and_then(|d| {
-            d.get("$objects")
-                .and_then(Plist::as_array)
-                .and_then(|o| o.get(1))
-                .and_then(Plist::as_dictionary)
-                .cloned()
-        });
-    let Some(record) = record else {
-        return (None, None);
+        .ok_or_else(|| invalid("Manifest.plist can\u{2019}t be read."))?;
+    let data = |key: &str| manifest.get(key).and_then(Plist::as_data);
+    let keybag = data("BackupKeyBag").ok_or_else(|| invalid("This backup has no keys."))?;
+    let keys = Keys::unlock(keybag, &backup.password.0)?;
+    let database_key =
+        match data("ManifestKey") {
+            Some(stored) => Some(keys.file_key(stored).ok_or_else(|| {
+                invalid("This backup\u{2019}s file list can\u{2019}t be unlocked.")
+            })?),
+            None => None,
+        };
+    Ok((keys, database_key))
+}
+
+fn decrypt_all(key: &Key, mut bytes: &[u8], size: u64) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    keybag::decrypt(key, &mut bytes, &mut out, size)?;
+    Ok(out)
+}
+
+/// What a backup records about a file.
+#[derive(Default)]
+struct Metadata {
+    size: Option<u64>,
+    modified: Option<Modified>,
+    /// Its wrapped key, in an encrypted backup.
+    key: Option<Vec<u8>>,
+}
+
+/// Reads a file's archived metadata: an NSKeyedArchiver property list whose
+/// second object is the file record.
+fn file_metadata(blob: &[u8]) -> Metadata {
+    let objects = Plist::from_reader(io::Cursor::new(blob))
+        .ok()
+        .and_then(Plist::into_dictionary)
+        .and_then(|mut archive| archive.remove("$objects"))
+        .and_then(Plist::into_array)
+        .unwrap_or_default();
+    let Some(record) = objects.get(1).and_then(Plist::as_dictionary) else {
+        return Metadata::default();
     };
     let number = |key: &str| {
         record.get(key).and_then(|v| {
@@ -301,10 +383,19 @@ fn file_metadata(blob: &[u8]) -> (Option<u64>, Option<Modified>) {
                 .or_else(|| v.as_signed_integer().map(|n| n as u64))
         })
     };
-    (
-        number("Size"),
-        number("LastModified").map(|t| Modified::Utc(t as i64)),
-    )
+    // The key is an object of its own, which the record points to.
+    let key = record
+        .get("EncryptionKey")
+        .and_then(Plist::as_uid)
+        .and_then(|uid| objects.get(usize::try_from(uid.get()).ok()?))
+        .and_then(Plist::as_dictionary)
+        .and_then(|object| object.get("NS.data"))
+        .and_then(Plist::as_data);
+    Metadata {
+        size: number("Size"),
+        modified: number("LastModified").map(|t| Modified::Utc(t as i64)),
+        key: key.map(<[u8]>::to_vec),
+    }
 }
 
 /// Paths ("DCIM/100APPLE/IMG_0002.JPG") of photos in Recently Deleted,
@@ -368,7 +459,7 @@ mod tests {
     #[test]
     fn lists_photos_attachments_and_recently_deleted() {
         let backup = read_backup(&fixtures().join("00008110-000A1B2C3D4E5F6A")).unwrap();
-        let mut files = files(&backup).unwrap();
+        let mut files = Manifest::open(&backup).unwrap().files();
         files.sort_by(|a, b| (&a.folder, &a.name).cmp(&(&b.folder, &b.name)));
         let summary: Vec<_> = files
             .iter()
@@ -400,7 +491,7 @@ mod tests {
     #[test]
     fn deleted_messages_from_free_space_and_recently_deleted() {
         let backup = read_backup(&fixtures().join("00008110-000A1B2C3D4E5F6A")).unwrap();
-        let found = deleted_messages(&backup).unwrap();
+        let found = Manifest::open(&backup).unwrap().deleted_messages().unwrap();
         let summary: Vec<_> = found
             .iter()
             .map(|m| {
@@ -436,7 +527,10 @@ mod tests {
     #[test]
     fn deleted_whatsapp_messages_from_free_space() {
         let backup = read_backup(&fixtures().join("00008110-000A1B2C3D4E5F6A")).unwrap();
-        let found = deleted_whatsapp_messages(&backup).unwrap();
+        let found = Manifest::open(&backup)
+            .unwrap()
+            .deleted_whatsapp_messages()
+            .unwrap();
         let summary: Vec<_> = found
             .iter()
             .map(|m| {
@@ -476,9 +570,42 @@ mod tests {
     }
 
     #[test]
-    fn encrypted_backups_say_so() {
-        let backup = read_backup(&fixtures().join("00008110-000F00DFEEDBEEF01")).unwrap();
-        let error = files(&backup).unwrap_err();
-        assert!(error.to_string().contains("encrypted"));
+    fn encrypted_backups_open_with_their_password() {
+        let mut backup = read_backup(&fixtures().join("00008110-000F00DFEEDBEEF01")).unwrap();
+        for wrong in ["", "Test", "test "] {
+            backup.password = Password(wrong.into());
+            let error = Manifest::open(&backup).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{wrong:?}");
+        }
+
+        backup.password = Password("test".into());
+        let manifest = Manifest::open(&backup).unwrap();
+        let files = manifest.files();
+        let summary: Vec<_> = files
+            .iter()
+            .map(|f| (f.name.as_str(), f.size, f.recently_deleted))
+            .collect();
+        // Locked.jpg's key is tied to the phone, so it can't be read.
+        assert_eq!(
+            summary,
+            [("IMG_0002.JPG", 42_355, true), ("Menu.pdf", 48, false)]
+        );
+
+        let path = std::env::temp_dir().join(format!("reclaimer-decrypt-{}", std::process::id()));
+        assert!(files[0].save(&path).unwrap());
+        let photo = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let image =
+            std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/photos.img")).unwrap();
+        assert!(photo == image[102_400..102_400 + 42_355]);
+
+        assert_eq!(manifest.deleted_messages().unwrap().len(), 4);
+        assert_eq!(manifest.deleted_whatsapp_messages().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn passwords_stay_out_of_debug_text() {
+        let password = Password("secret".into());
+        assert!(!format!("{password:?}").contains("secret"));
     }
 }

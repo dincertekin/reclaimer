@@ -340,15 +340,64 @@ fn iphone_backup_recovers_camera_roll_and_attachments() {
 }
 
 #[test]
-fn encrypted_backup_explains_itself() {
-    let harness = scan_backup(fixture_backup(true));
+fn encrypted_backup_asks_for_its_password() {
+    let mut harness = Harness::builder()
+        .with_size(vec2(1080.0, 720.0))
+        .build_eframe(|cc| ReclaimerApp::new(cc, None));
+    let output = std::env::temp_dir().join(format!("reclaimer-locked-{}", std::process::id()));
+    harness.state_mut().output_dir = output.clone();
+    harness
+        .state_mut()
+        .set_source(Source::Backup(fixture_backup(true)));
+    harness.run_steps(3);
+
+    let enter = |harness: &mut Harness<'_, ReclaimerApp>, password: &str| {
+        let field = harness.get_by_role(egui::accesskit::Role::PasswordInput);
+        field.focus();
+        harness.run_steps(2);
+        harness
+            .get_by_role(egui::accesskit::Role::PasswordInput)
+            .type_text(password);
+        harness.run_steps(2);
+    };
+
+    // Without a password there's nothing to do yet.
+    harness.get_by_label("Scan").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().phase, Phase::Choose);
+
+    enter(&mut harness, "wrong");
+    harness.get_by_label("Scan").click();
+    harness.run_steps(1);
+    step_until(&mut harness, |app| app.error.is_some());
+    harness.run_steps(2);
+    shot(&mut harness, "5-password");
+    assert_eq!(harness.state().phase, Phase::Choose);
+    let error = harness.state().error.clone().unwrap();
+    assert!(error.contains("password doesn\u{2019}t open"), "{error}");
+
+    // Return starts the scan too.
+    harness.state_mut().password.clear();
+    enter(&mut harness, "test");
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    step_until(&mut harness, |app| app.phase == Phase::Done);
     let app = harness.state();
+    assert_eq!(app.error, None);
+    assert_eq!(app.password, "", "not kept once it has worked");
+    let mut names: Vec<_> = app.found.iter().map(|f| f.filename.as_str()).collect();
+    names.sort();
     assert_eq!(
-        app.phase,
-        Phase::Choose,
-        "nothing found: back to Choose with the message"
+        names,
+        [
+            "Deleted Messages.txt",
+            "Deleted Messages.txt",
+            "IMG_0002.JPG",
+            "Menu.pdf"
+        ]
     );
-    assert!(app.error.as_deref().unwrap().contains("encrypted"));
+    assert!(app.found.iter().all(|f| f.complete));
+    std::fs::remove_dir_all(output).unwrap();
 }
 
 #[test]

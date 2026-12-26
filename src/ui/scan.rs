@@ -9,13 +9,17 @@ use eframe::egui;
 
 use super::view::Filter;
 use super::{Phase, ReclaimerApp};
-use crate::recovery::{self, Reporter, ScanUpdate};
+use crate::phone::iphone::Password;
+use crate::recovery::{self, Reporter, ScanUpdate, Source};
 
 impl ReclaimerApp {
     pub(super) fn start_scan(&mut self, ctx: egui::Context) {
-        let Some(source) = self.source.clone() else {
+        let Some(mut source) = self.source.clone() else {
             return;
         };
+        if let Source::Backup(backup) = &mut source {
+            backup.password = Password(self.password.clone());
+        }
         let output_dir = self.output_dir.clone();
 
         self.clear_results();

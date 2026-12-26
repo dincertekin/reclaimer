@@ -146,11 +146,8 @@ impl ReclaimerApp {
                 icon: Icon::Phone,
                 title: backup.device.clone(),
                 selected: matches!(&self.source, Some(Source::Backup(b)) if b.path == backup.path),
-                enabled: !backup.encrypted,
-                note: backup.encrypted.then_some(
-                    "Encrypted backups need their password, which Reclaimer can\u{2019}t \
-                     ask for yet.",
-                ),
+                enabled: true,
+                note: None,
                 pick: Pick::Backup(i),
             })
             .collect();
@@ -300,7 +297,11 @@ impl ReclaimerApp {
         ui.add(egui::Label::new(styled(about, regular(14.0), palette.text)).wrap());
         ui.add_space(28.0);
 
-        if primary_button(ui, "Scan", vec2(200.0, 44.0), true).clicked() {
+        let encrypted = matches!(source, Source::Backup(backup) if backup.encrypted);
+        let entered = encrypted && self.password_field(ui);
+        let ready = !encrypted || !self.password.is_empty();
+        let scan = primary_button(ui, "Scan", vec2(200.0, 44.0), ready).clicked();
+        if scan || (entered && ready) {
             self.start_scan(ui.ctx().clone());
         }
         ui.add_space(12.0);
@@ -310,6 +311,28 @@ impl ReclaimerApp {
             palette.text_secondary,
         ));
         self.error_box(ui);
+    }
+
+    /// Asks for an encrypted backup's password. True when Return was pressed.
+    fn password_field(&mut self, ui: &mut Ui) -> bool {
+        let palette = colors(ui.ctx());
+        let field = ui.add(
+            egui::TextEdit::singleline(&mut self.password)
+                .password(true)
+                .hint_text("Backup password")
+                .font(regular(14.0))
+                .desired_width(260.0)
+                .margin(Margin::symmetric(12, 9)),
+        );
+        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.add_space(6.0);
+        ui.label(styled(
+            "The one set in Finder or iTunes, not the iPhone\u{2019}s passcode.",
+            regular(12.0),
+            palette.text_secondary,
+        ));
+        ui.add_space(20.0);
+        entered
     }
 
     fn error_box(&self, ui: &mut Ui) {
@@ -398,12 +421,19 @@ fn describe(source: &Source) -> (String, &'static str) {
             ),
         },
         Source::Backup(backup) => (
-            match backup.date {
-                Some(date) => format!("iPhone backup  \u{00B7}  {}", format_day(date.local())),
-                None => "iPhone backup".into(),
+            {
+                let kind = if backup.encrypted {
+                    "Encrypted iPhone backup"
+                } else {
+                    "iPhone backup"
+                };
+                match backup.date {
+                    Some(date) => format!("{kind}  \u{00B7}  {}", format_day(date.local())),
+                    None => kind.into(),
+                }
             },
             "The Camera Roll with Recently Deleted, Messages attachments and WhatsApp media, and \
-             deleted texts and iMessages still in the Messages database.",
+             deleted messages still in the Messages and WhatsApp databases.",
         ),
         Source::Image(path) => (
             match path.parent() {
