@@ -4,12 +4,11 @@
 
 use std::fs::File;
 use std::io;
-use std::mem;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
-use super::Drive;
+use super::{Drive, socket};
 use crate::source::FileSource;
 use plist::{Dictionary, Value};
 
@@ -118,67 +117,19 @@ fn geometry(file: &File) -> io::Result<(u64, u64)> {
 }
 
 /// Runs `authopen`, which asks for an administrator password and passes the
-/// opened file back to us over a Unix socket.
+/// opened file back to us.
 fn open_with_authorization(path: &Path) -> io::Result<File> {
-    let mut fds = [0; 2];
-    // SAFETY: socketpair fills `fds` with two new descriptors on success.
-    if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, fds.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: we own both descriptors from here on.
-    let (ours, theirs) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-
-    let mut child = Command::new("/usr/libexec/authopen")
+    let mut authopen = Command::new("/usr/libexec/authopen");
+    authopen
         .arg("-stdoutpipe")
         .args(["-o", &libc::O_RDONLY.to_string()])
-        .arg(path)
-        .stdout(Stdio::from(theirs)) // moved: our copy closes when Command drops
-        .spawn()?;
-
-    let received = receive_fd(&ours);
-    let status = child.wait()?;
-    match received? {
-        Some(fd) if status.success() => Ok(File::from(fd)),
-        _ => Err(io::Error::new(
+        .arg(path);
+    socket::file_from(&mut authopen)?.ok_or_else(|| {
+        io::Error::new(
             io::ErrorKind::PermissionDenied,
             "Reading a drive needs your administrator password.",
-        )),
-    }
-}
-
-/// Receives one file descriptor sent with SCM_RIGHTS. `None` if the sender
-/// closed the socket without sending one (the user cancelled).
-fn receive_fd(socket: &OwnedFd) -> io::Result<Option<OwnedFd>> {
-    let mut data = [0u8; 64];
-    let mut iov = libc::iovec {
-        iov_base: data.as_mut_ptr().cast(),
-        iov_len: data.len(),
-    };
-    // u64 storage keeps the control buffer aligned for cmsghdr.
-    let mut control = [0u64; 8];
-
-    // SAFETY: msghdr is plain data; every pointer we set outlives recvmsg,
-    // and the CMSG macros only walk within `control`.
-    unsafe {
-        let mut msg: libc::msghdr = mem::zeroed();
-        msg.msg_iov = &mut iov;
-        msg.msg_iovlen = 1;
-        msg.msg_control = control.as_mut_ptr().cast();
-        msg.msg_controllen = mem::size_of_val(&control) as _;
-
-        if libc::recvmsg(socket.as_raw_fd(), &mut msg, 0) < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let cmsg = libc::CMSG_FIRSTHDR(&msg);
-        if cmsg.is_null()
-            || (*cmsg).cmsg_level != libc::SOL_SOCKET
-            || (*cmsg).cmsg_type != libc::SCM_RIGHTS
-        {
-            return Ok(None);
-        }
-        let fd = std::ptr::read_unaligned(libc::CMSG_DATA(cmsg) as *const libc::c_int);
-        Ok(Some(OwnedFd::from_raw_fd(fd)))
-    }
+        )
+    })
 }
 
 fn diskutil(args: &[&str]) -> io::Result<Dictionary> {

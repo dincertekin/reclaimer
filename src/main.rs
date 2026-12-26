@@ -13,6 +13,11 @@ mod sqlite;
 mod ui;
 
 fn main() -> eframe::Result<()> {
+    #[cfg(any(target_os = "linux", windows))]
+    if let Some(code) = source::drives::open_for_another_process() {
+        std::process::exit(code);
+    }
+
     // `Reclaimer --diagnose`: print what Reclaimer can see, for bug reports.
     if std::env::args().nth(1).as_deref() == Some("--diagnose") {
         println!("{}", phone::diagnose());

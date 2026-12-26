@@ -3,9 +3,11 @@
 
 use std::fs::{self, File};
 use std::io::{self, Seek, SeekFrom};
+use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
-use super::Drive;
+use super::{Drive, OPEN_DRIVE, socket};
 use crate::source::FileSource;
 
 /// Kernel devices that are not physical drives.
@@ -69,17 +71,11 @@ pub fn list() -> io::Result<Vec<Drive>> {
 }
 
 pub fn open(path: &Path) -> io::Result<FileSource> {
-    let mut file = File::open(path).map_err(|e| match e.kind() {
-        io::ErrorKind::PermissionDenied => io::Error::new(
-            e.kind(),
-            format!(
-                "Reading {} needs root. Run Reclaimer with sudo, or add yourself to \
-                 the 'disk' group.",
-                path.display()
-            ),
-        ),
-        _ => e,
-    })?;
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => open_with_authorization(path)?,
+        Err(e) => return Err(e),
+    };
     let size = file.seek(SeekFrom::End(0))?;
     let disk = path.file_name().unwrap_or_default();
     let block_size = read_number(
@@ -88,6 +84,36 @@ pub fn open(path: &Path) -> io::Result<FileSource> {
             .join("queue/logical_block_size"),
     );
     Ok(FileSource::device(file, size, block_size.max(512)))
+}
+
+/// Runs a second copy of Reclaimer through `pkexec`, which asks for an
+/// administrator password. That copy only opens the drive, in `hand_over`:
+/// the rest of the app never runs as root.
+fn open_with_authorization(path: &Path) -> io::Result<File> {
+    let mut pkexec = Command::new("pkexec");
+    pkexec
+        .arg(std::env::current_exe()?)
+        .arg(OPEN_DRIVE)
+        .arg(path);
+    // An error here means that pkexec isn't installed.
+    let file = socket::file_from(&mut pkexec).ok().flatten();
+    file.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Reading a drive needs your administrator password. If your system didn\u{2019}t \
+             ask for it, run Reclaimer with sudo.",
+        )
+    })
+}
+
+/// What the copy running as root does: opens the drive, read-only, and sends
+/// it to the socket that is its standard output.
+pub fn hand_over(path: &Path) -> io::Result<()> {
+    let file = File::open(path)?;
+    if !file.metadata()?.file_type().is_block_device() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    socket::send(&io::stdout(), &file)
 }
 
 /// `(device, mount point)` for every mounted block device.

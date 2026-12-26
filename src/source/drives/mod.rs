@@ -11,17 +11,28 @@ mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
 
-// Compiled for tests everywhere: its parsing helpers are plain Rust.
-#[cfg(any(target_os = "linux", test))]
+// Compiled for tests on macOS too: its parsing helpers are plain Rust.
+#[cfg(any(target_os = "linux", all(unix, test)))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod linux;
 #[cfg(target_os = "linux")]
 use linux as platform;
 
+#[cfg(unix)]
+mod socket;
+
+#[cfg(windows)]
+mod elevation;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 use windows as platform;
+
+/// `Reclaimer --open-drive ...`: how Reclaimer starts itself as administrator
+/// to open a drive.
+#[cfg(any(target_os = "linux", windows, test))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+const OPEN_DRIVE: &str = "--open-drive";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drive {
@@ -70,6 +81,30 @@ pub fn open(drive: &Drive) -> io::Result<FileSource> {
         io::ErrorKind::Unsupported,
         format!("Can't open {} on this system", drive.name),
     ))
+}
+
+/// If this process was started only to open a drive with administrator
+/// rights, does that and returns the code to exit with.
+#[cfg(any(target_os = "linux", windows))]
+pub fn open_for_another_process() -> Option<i32> {
+    let mut args = std::env::args().skip(1);
+    if args.next()? != OPEN_DRIVE {
+        return None;
+    }
+    #[cfg(target_os = "linux")]
+    let code = match args.next().map(|path| linux::hand_over(Path::new(&path))) {
+        Some(Ok(())) => 0,
+        _ => 1,
+    };
+    #[cfg(windows)]
+    let code = {
+        let mut number = || args.next()?.parse().ok();
+        match (number(), number()) {
+            (Some(drive), Some(pid)) => elevation::hand_over(drive, pid).unwrap_or(1) as i32,
+            _ => 1,
+        }
+    };
+    Some(code)
 }
 
 /// Canonical form of the deepest part of `path` that exists — the output

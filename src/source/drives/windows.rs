@@ -23,16 +23,18 @@ use windows_sys::Win32::System::Ioctl::{
     StorageDeviceProperty,
 };
 
-use super::Drive;
+use super::{Drive, elevation};
 use crate::source::FileSource;
 
 const MAX_DRIVES: u32 = 64;
+/// A drive's path, up to its number.
+const DRIVE_PATH: &str = r"\\.\PhysicalDrive";
 
 pub fn list() -> io::Result<Vec<Drive>> {
     let mounts = mounts();
     let mut drives = Vec::new();
     for number in 0..MAX_DRIVES {
-        let path = PathBuf::from(format!(r"\\.\PhysicalDrive{number}"));
+        let path = PathBuf::from(format!("{DRIVE_PATH}{number}"));
         // Access 0 = query only: works without administrator rights.
         let Ok(handle) = open_handle(&path, 0) else {
             continue;
@@ -72,17 +74,29 @@ pub fn list() -> io::Result<Vec<Drive>> {
 }
 
 pub fn open(path: &Path) -> io::Result<FileSource> {
-    const GENERIC_READ: u32 = 0x8000_0000;
-    let file = open_handle(path, GENERIC_READ).map_err(|e| match e.kind() {
-        io::ErrorKind::PermissionDenied => io::Error::new(
-            e.kind(),
-            "Reading a drive needs administrator rights. Right-click Reclaimer \
-             and choose \"Run as administrator\".",
-        ),
-        _ => e,
-    })?;
+    let number = path
+        .to_str()
+        .and_then(|path| path.strip_prefix(DRIVE_PATH)?.parse().ok())
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    let file = match open_read_only(number) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            elevation::open_with_authorization(number)?.ok_or_else(|| {
+                io::Error::new(
+                    e.kind(),
+                    "Reading a drive needs administrator rights. If Windows didn\u{2019}t ask \
+                     for them, right-click Reclaimer and choose \"Run as administrator\".",
+                )
+            })?
+        }
+        outcome => outcome?,
+    };
     let (size, block_size) = geometry(&file)?;
     Ok(FileSource::device(file, size, block_size))
+}
+
+pub fn open_read_only(number: u32) -> io::Result<File> {
+    const GENERIC_READ: u32 = 0x8000_0000;
+    open_handle(Path::new(&format!("{DRIVE_PATH}{number}")), GENERIC_READ)
 }
 
 fn open_handle(path: &Path, access: u32) -> io::Result<File> {
