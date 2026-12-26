@@ -4,8 +4,10 @@
 use std::io;
 use std::path::Path;
 
+use super::output::could_not_save;
 use super::{FoundFile, Reporter, ScanUpdate, output};
 use crate::media::{Category, extension_of, kind_name};
+use crate::phone::cannot_save;
 use crate::phone::iphone::{Backup, Manifest};
 use crate::phone::messages::{self, Message};
 
@@ -31,8 +33,10 @@ pub(super) fn recover(backup: &Backup, output_dir: &Path, reporter: &Reporter) -
         }
         let path = output::destination(&folder, &file.folder, &file.name)?;
         // An interrupted backup can lack some files: skip those, keep going.
-        let Ok(whole) = file.save(&path) else {
-            continue;
+        let whole = match file.save(&path) {
+            Ok(whole) => whole,
+            Err(error) if cannot_save(&error) => return Err(could_not_save(error)),
+            Err(_) => continue,
         };
         let extension = extension_of(&file.name);
         reporter.send(ScanUpdate::Found(FoundFile {
@@ -83,7 +87,7 @@ fn save_messages(
     let folder = format!("/{app}");
     let path = output::destination(scan_folder, &folder, "Deleted Messages.txt")?;
     let text = messages::document(&backup.device, app, messages);
-    std::fs::write(&path, &text)?;
+    std::fs::write(&path, &text).map_err(could_not_save)?;
     reporter.send(ScanUpdate::Found(FoundFile {
         kind: kind_name("txt"),
         category: Category::Documents,

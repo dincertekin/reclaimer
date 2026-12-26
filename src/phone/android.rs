@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use mtp_rs::{ByteRange, MtpDevice, ObjectHandle, ObjectInfo};
 
-use super::{Phone, PhoneFile, PhoneKind, PhoneStatus, Sink};
+use super::{Phone, PhoneFile, PhoneKind, PhoneStatus, Sink, cannot_save};
 use crate::fs::{Modified, Timestamp};
 use crate::media;
 
@@ -111,11 +111,12 @@ pub async fn recover(phone: &Phone, sink: &mut dyn Sink) -> io::Result<()> {
     sink.listed(files.iter().map(|(_, _, f)| f.size).sum());
     for (index, handle, file) in files {
         let destination = sink.destination(&file)?;
-        if download(&storages[index], handle, &destination)
-            .await
-            .is_err()
-        {
+        if let Err(error) = download(&storages[index], handle, &destination).await {
             let _ = std::fs::remove_file(&destination);
+            if cannot_save(&error) {
+                let _ = device.close().await;
+                return Err(error);
+            }
             continue; // e.g. deleted on the phone mid-copy
         }
         if !sink.saved(&file, destination) {

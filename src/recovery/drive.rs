@@ -1,10 +1,12 @@
 //! Recovering from a drive or a disk image: first by name from the
 //! filesystem, then by content from every block.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::io;
 use std::path::Path;
 
+use super::output::could_not_save;
 use super::{FoundFile, Reporter, ScanUpdate, output};
 use crate::fs::{self, DeletedFile, Volume};
 use crate::media::{Category, extension_of, kind_name};
@@ -17,15 +19,28 @@ pub(super) fn recover(
     output_dir: &Path,
     reporter: &Reporter,
 ) -> io::Result<()> {
+    let warned = Cell::new(false);
+    let warn_unreadable = || {
+        if !warned.replace(true) {
+            reporter.send(ScanUpdate::Warning(
+                "Parts of this drive can\u{2019}t be read, so the scan may be slow and some \
+                 files may be missing or Partial."
+                    .into(),
+            ));
+        }
+    };
+
     // A second handle for saving, as the scan holds the first. Cloning
     // (rather than reopening) means one permission prompt, not two.
     let mut saver = Cancellable {
         inner: source.try_clone()?,
         cancel: reporter.cancel,
+        on_unreadable: &warn_unreadable,
     };
     let mut reader = Cancellable {
         inner: source,
         cancel: reporter.cancel,
+        on_unreadable: &warn_unreadable,
     };
 
     let folder = output::create_scan_folder(output_dir, name)?;
@@ -186,11 +201,4 @@ fn carve(
         }));
         Ok(())
     })
-}
-
-fn could_not_save(error: io::Error) -> io::Error {
-    io::Error::new(
-        error.kind(),
-        format!("Could not save recovered file: {error}"),
-    )
 }

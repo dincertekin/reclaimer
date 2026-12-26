@@ -16,7 +16,8 @@ use idevice::provider::UsbmuxdProvider;
 use idevice::usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection, UsbmuxdDevice};
 use idevice::{IdeviceError, IdeviceService};
 
-use super::{Phone, PhoneFile, PhoneKind, PhoneStatus, Sink, iphone::recently_deleted_in};
+use super::iphone::recently_deleted_in;
+use super::{Phone, PhoneFile, PhoneKind, PhoneStatus, Sink, cannot_save};
 use crate::fs::Modified;
 
 const LABEL: &str = "Reclaimer";
@@ -137,11 +138,11 @@ pub async fn recover(phone: &Phone, sink: &mut dyn Sink) -> io::Result<()> {
     sink.listed(files.iter().map(|(_, f)| f.size).sum());
     for (path, file) in files {
         let destination = sink.destination(&file)?;
-        if download(&mut afc, &path, file.size, &destination)
-            .await
-            .is_err()
-        {
+        if let Err(error) = download(&mut afc, &path, file.size, &destination).await {
             let _ = std::fs::remove_file(&destination);
+            if cannot_save(&error) {
+                return Err(error);
+            }
             continue; // e.g. deleted on the phone mid-copy
         }
         if !sink.saved(&file, destination) {

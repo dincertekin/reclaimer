@@ -21,6 +21,13 @@ pub(super) fn recover(device: &Phone, output_dir: &Path, reporter: &Reporter) ->
             done: 0,
         },
     )
+    .map_err(|error| {
+        if phone::cannot_save(&error) {
+            output::could_not_save(error)
+        } else {
+            error // already explained
+        }
+    })
 }
 
 /// Saves phone files under the scan folder, mirroring where they lived.

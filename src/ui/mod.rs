@@ -88,7 +88,7 @@ pub struct ReclaimerApp {
     started: Instant,
     stopped: bool,
     /// What the user should know about the results.
-    warning: Option<String>,
+    warnings: Vec<String>,
     /// Counts scans, so a new scan's results never reuse the last one's view.
     scan_number: u64,
     scan_folder: Option<PathBuf>,
@@ -135,7 +135,7 @@ impl ReclaimerApp {
             stage: "",
             started: Instant::now(),
             stopped: false,
-            warning: None,
+            warnings: Vec::new(),
             scan_number: 0,
             scan_folder: None,
             scan_rx: None,
@@ -381,7 +381,7 @@ impl ReclaimerApp {
                 ScanUpdate::Progress { done, total } => self.progress = (done, total),
                 ScanUpdate::Found(file) => self.found.push(file),
                 ScanUpdate::Stage(stage) => self.stage = stage,
-                ScanUpdate::Warning(warning) => self.warning = Some(warning),
+                ScanUpdate::Warning(warning) => self.warnings.push(warning),
                 ScanUpdate::Done => {
                     self.phase = Phase::Done;
                     self.scan_rx = None;

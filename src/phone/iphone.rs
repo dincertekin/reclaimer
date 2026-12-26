@@ -62,17 +62,20 @@ pub struct BackupFile {
 
 impl BackupFile {
     /// Saves a readable copy at `path`. False if the backup's copy was cut
-    /// short.
+    /// short. No half-written file is left behind after an error.
     pub fn save(&self, path: &Path) -> io::Result<bool> {
+        self.write(path).inspect_err(|_| {
+            let _ = std::fs::remove_file(path);
+        })
+    }
+
+    fn write(&self, path: &Path) -> io::Result<bool> {
         let Some(key) = &self.key else {
             std::fs::copy(&self.stored, path)?;
             return Ok(true);
         };
         let mut from = File::open(&self.stored)?;
-        let written = keybag::decrypt(key, &mut from, &mut File::create(path)?, self.size)
-            .inspect_err(|_| {
-                let _ = std::fs::remove_file(path); // half-written
-            })?;
+        let written = keybag::decrypt(key, &mut from, &mut File::create(path)?, self.size)?;
         Ok(written == self.size)
     }
 }

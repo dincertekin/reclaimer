@@ -86,6 +86,7 @@ fn stopping_leaves_no_half_saved_file() {
     let mut source = Cancellable {
         inner: FileSource::image(&image).unwrap(),
         cancel: &cancel,
+        on_unreadable: &|| {},
     };
     let piece = [Piece::Disk {
         offset: 1024,
@@ -107,6 +108,77 @@ fn stopping_leaves_no_half_saved_file() {
     };
     run(&Source::Image(image), &folder, &reporter).unwrap();
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A folder opens like a file, but every read from it fails: a stand-in for a
+/// drive's bad blocks.
+#[cfg(unix)]
+#[test]
+fn unreadable_blocks_are_noticed_one_at_a_time() {
+    use crate::source::BlockSource;
+
+    let unreadable = std::cell::Cell::new(0);
+    let folder = std::fs::File::open(std::env::temp_dir()).unwrap();
+    let mut source = Cancellable {
+        inner: FileSource::device(folder, 1 << 20, 512),
+        cancel: &AtomicBool::new(false),
+        on_unreadable: &|| unreadable.set(unreadable.get() + 1),
+    };
+    assert!(source.read_at(0, &mut [0; 4096]).is_err());
+    assert_eq!(unreadable.get(), 0, "smaller reads may still work");
+    assert!(source.read_at(0, &mut [0; 512]).is_err());
+    assert_eq!(unreadable.get(), 1);
+}
+
+/// Needs a nearly full disk, with less than 40 KB free:
+/// `RECLAIMER_FULL_DISK=/Volumes/FULL cargo test full_disk -- --ignored`
+#[test]
+#[ignore]
+fn a_full_disk_ends_a_backup_scan_with_an_error() {
+    let Some(disk) = std::env::var_os("RECLAIMER_FULL_DISK").map(PathBuf::from) else {
+        return;
+    };
+    let backups = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/iphone-backups");
+    for mut backup in crate::phone::iphone::find_backups(&[backups.into()]).unwrap() {
+        backup.password = crate::phone::iphone::Password("test".into());
+        let (tx, rx) = mpsc::channel();
+        let reporter = Reporter {
+            updates: &tx,
+            notify: &|| {},
+            cancel: &AtomicBool::new(false),
+        };
+        let error = run(&Source::Backup(backup), &disk, &reporter).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        assert!(error.to_string().contains("no room left"), "{error}");
+        // What was reported is there, and nothing half-written is.
+        let mut reported = Vec::new();
+        let mut folder = None;
+        for update in rx.try_iter() {
+            match update {
+                ScanUpdate::Found(file) => reported.push(file.path),
+                ScanUpdate::Started { folder: started } => folder = Some(started),
+                _ => {}
+            }
+        }
+        let folder = folder.unwrap();
+        let mut saved = Vec::new();
+        let mut folders = vec![folder.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if !output::file_name(&path).starts_with("._") {
+                    // macOS adds the "._" files on FAT disks by itself.
+                    saved.push(path);
+                }
+            }
+        }
+        reported.sort();
+        saved.sort();
+        assert_eq!(reported, saved);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }
 
 /// Damages a volume at random and recovers it. Nothing may panic, and since

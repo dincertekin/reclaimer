@@ -77,6 +77,37 @@ fn scan_an_image_and_browse_the_results() {
     std::fs::remove_dir_all(output).unwrap();
 }
 
+#[test]
+fn a_scan_that_failed_is_not_called_complete() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let output = std::env::temp_dir().join(format!("reclaimer-failed-{}", std::process::id()));
+    let mut harness = Harness::builder()
+        .with_size(vec2(1080.0, 720.0))
+        .build_eframe(|cc| ReclaimerApp::new(cc, Some(root.join("testdata/photos.img"))));
+    harness.state_mut().output_dir = output.clone();
+    let ctx = harness.ctx.clone();
+    harness.state_mut().start_scan(ctx);
+    step_until(&mut harness, |app| app.phase == Phase::Done);
+    assert!(harness.query_by_label("Scan complete").is_some());
+
+    let app = harness.state_mut();
+    app.error = Some("There\u{2019}s no room left.".into());
+    app.warnings = vec!["First warning.".into(), "Second warning.".into()];
+    app.progress = (40, 100);
+    harness.run_steps(2);
+    shot(&mut harness, "failed-scan");
+    assert!(harness.query_by_label("Scan complete").is_none());
+    for text in [
+        "Scan not finished",
+        "There\u{2019}s no room left.",
+        "First warning.",
+        "Second warning.",
+    ] {
+        assert!(harness.query_by_label(text).is_some(), "{text}");
+    }
+    std::fs::remove_dir_all(output).unwrap();
+}
+
 /// In debug builds egui outlines a widget in red for one frame when its id
 /// changes but its place doesn't, which shows as a flash.
 fn assert_no_red_outline(harness: &Harness<'_, ReclaimerApp>, when: &str) {

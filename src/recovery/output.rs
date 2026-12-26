@@ -33,6 +33,19 @@ pub(super) fn destination(scan_folder: &Path, folder: &str, name: &str) -> io::R
     Ok(unique_file(&dir, &safe_name(name)))
 }
 
+/// Explains an error from saving a file.
+pub(super) fn could_not_save(error: io::Error) -> io::Error {
+    let message = match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+            "There\u{2019}s no room left to save files. Free up some space or choose another \
+             folder, then scan again."
+                .into()
+        }
+        _ => format!("Could not save recovered file: {error}"),
+    };
+    io::Error::new(error.kind(), message)
+}
+
 /// A path's last component, as text.
 pub(super) fn file_name(path: &Path) -> String {
     path.file_name()

@@ -73,7 +73,7 @@ impl ReclaimerApp {
         self.filter = Filter::All;
         self.search.clear();
         self.error = None;
-        self.warning = None;
+        self.warnings.clear();
     }
 
     /// Stops a running scan; its thread exits at the next block.

@@ -4,9 +4,14 @@
 
 use super::BlockSource;
 use std::io;
+use std::time::{Duration, Instant};
 
 const WINDOW_SIZE: usize = 4 << 20;
 const SEARCH_CHUNK: usize = 1 << 20;
+/// A failing drive can take seconds to give up on one block. This is how long
+/// to spend on unreadable blocks in one window before skipping the rest of it:
+/// trying them all could take hours, and wear the drive out sooner.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 pub struct Window<'a> {
     src: &'a mut dyn BlockSource,
@@ -14,6 +19,7 @@ pub struct Window<'a> {
     start: u64, // source offset of buf[0]
     buf: Vec<u8>,
     bad_blocks: Vec<u64>, // source offsets of blocks in buf that couldn't be read
+    patience: Duration,
 }
 
 impl<'a> Window<'a> {
@@ -25,6 +31,7 @@ impl<'a> Window<'a> {
             start: 0,
             buf: Vec::new(),
             bad_blocks: Vec::new(),
+            patience: PATIENCE,
         }
     }
 
@@ -118,6 +125,7 @@ impl<'a> Window<'a> {
 
     /// Failing drives have blocks that can't be read. Read block by block
     /// and leave those zeroed, so one bad spot doesn't end the whole scan.
+    /// Once that has taken too long, the rest counts as unreadable too.
     /// Only if the drive no longer answers at all (unplugged) is it an error.
     fn read_around_bad_blocks(
         &mut self,
@@ -126,8 +134,15 @@ impl<'a> Window<'a> {
         first_error: io::Error,
     ) -> io::Result<usize> {
         let mut readable = false;
+        let mut wasted = Duration::ZERO;
         for (i, chunk) in self.buf.chunks_mut(block).enumerate() {
             let at = offset + (i * block) as u64;
+            if !self.bad_blocks.is_empty() && wasted >= self.patience {
+                chunk.fill(0);
+                self.bad_blocks.push(at);
+                continue;
+            }
+            let started = Instant::now();
             match self.src.read_at(at, chunk) {
                 Ok(n) => {
                     readable = true;
@@ -135,6 +150,7 @@ impl<'a> Window<'a> {
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => return Err(e),
                 Err(_) => {
+                    wasted += started.elapsed();
                     chunk.fill(0);
                     self.bad_blocks.push(at);
                 }
@@ -234,6 +250,26 @@ pub mod tests {
         assert!(!w.was_readable(window, 4));
         assert_eq!(w.bytes(window * 2, 4).unwrap(), &[7, 7, 7, 7]);
         assert!(w.was_readable(window * 2, 4));
+    }
+
+    #[test]
+    fn a_slow_bad_area_is_given_up_on() {
+        let window = WINDOW_SIZE as u64;
+        let mut src = Flaky {
+            data: vec![7; WINDOW_SIZE * 2],
+            bad: 1024..1536,
+        };
+        let mut w = Window::new(&mut src);
+        w.patience = Duration::ZERO;
+        // The window starts at the block asked for first.
+        assert_eq!(w.bytes(0, 4).unwrap(), &[7, 7, 7, 7]);
+        // The rest of the window is skipped, and says so.
+        assert_eq!(w.bytes(1536, 4).unwrap(), &[0, 0, 0, 0]);
+        assert!(!w.was_readable(1536, 4));
+        assert!(!w.was_readable(window - 4, 4));
+        // The next window gets a fresh chance.
+        assert_eq!(w.bytes(window, 4).unwrap(), &[7, 7, 7, 7]);
+        assert!(w.was_readable(window, 4));
     }
 
     #[test]

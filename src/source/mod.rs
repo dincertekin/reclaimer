@@ -92,10 +92,12 @@ impl BlockSource for FileSource {
 }
 
 /// A source whose reads fail with `Interrupted` once `cancel` is set. A bad
-/// area can take thousands of slow reads, and stopping shouldn't wait for them.
+/// area can take many slow reads, and stopping shouldn't wait for them.
 pub struct Cancellable<'a> {
     pub inner: FileSource,
     pub cancel: &'a AtomicBool,
+    /// Called for every block that can't be read.
+    pub on_unreadable: &'a dyn Fn(),
 }
 
 impl BlockSource for Cancellable<'_> {
@@ -111,7 +113,13 @@ impl BlockSource for Cancellable<'_> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        self.inner.read_at(offset, buf)
+        let result = self.inner.read_at(offset, buf);
+        // A large read that fails is tried again block by block, so only a
+        // single block is certain to be lost.
+        if result.is_err() && buf.len() as u64 <= self.block_size() {
+            (self.on_unreadable)();
+        }
+        result
     }
 }
 

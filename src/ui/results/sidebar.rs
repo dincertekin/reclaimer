@@ -101,14 +101,16 @@ impl ReclaimerApp {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 6.0;
-                let title = match (scanning, self.stopped) {
-                    (true, _) => "Scanning\u{2026}",
-                    (false, true) => "Scan stopped",
-                    (false, false) => "Scan complete",
+                let failed = self.error.is_some();
+                let title = match (scanning, self.stopped, failed) {
+                    (true, _, _) => "Scanning\u{2026}",
+                    (false, true, _) => "Scan stopped",
+                    (false, false, true) => "Scan not finished",
+                    (false, false, false) => "Scan complete",
                 };
                 ui.label(styled(title, semibold(13.0), palette.text));
 
-                let shown = if scanning || self.stopped {
+                let shown = if scanning || self.stopped || failed {
                     fraction as f32
                 } else {
                     1.0
@@ -143,7 +145,7 @@ impl ReclaimerApp {
                     plural(n, "file recovered", "files recovered")
                 };
                 ui.label(styled(detail, regular(12.0), palette.text_secondary));
-                for message in [&self.error, &self.warning].into_iter().flatten() {
+                for message in self.error.iter().chain(&self.warnings) {
                     ui.add(egui::Label::new(styled(message, regular(12.0), palette.text)).wrap());
                 }
 

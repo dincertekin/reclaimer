@@ -66,6 +66,18 @@ pub trait Sink {
     fn saved(&mut self, file: &PhoneFile, path: PathBuf) -> bool;
 }
 
+/// Did copying a file fail because of where it's saved, not because of the
+/// file? Then the next one would fail too, and skipping it would hide that.
+pub fn cannot_save(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::StorageFull
+            | io::ErrorKind::QuotaExceeded
+            | io::ErrorKind::FileTooLarge
+            | io::ErrorKind::ReadOnlyFilesystem
+    )
+}
+
 /// Phones connected right now. A phone that can't be reached (no Apple
 /// software on Windows, Android in "charging only" mode) is simply absent.
 pub fn connected() -> Vec<Phone> {
