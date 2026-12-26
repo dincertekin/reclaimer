@@ -72,13 +72,13 @@ src/
 | `egui-phosphor` | [Phosphor](https://phosphoricons.com) icons, as a font |
 | `rfd` | Native file and folder pickers |
 | `open` | Opens recovered files with the default app |
-| `image` | App icon and thumbnails (PNG, JPEG, GIF); HEIC, AVIF and RAW thumbnails come from the system (`sips` on macOS, WIC on Windows, `heif-convert` on Linux) |
+| `image` | App icon and thumbnails (PNG, JPEG, GIF); HEIC, AVIF and RAW thumbnails come from the system (`sips` on macOS, WIC on Windows, `heif-convert` on Linux), and so do video thumbnails (Quick Look, Explorer, `ffmpegthumbnailer`) |
 | `plist`, `libc` | iPhone backups, `diskutil` output; disk ioctls, `authopen`, local time |
 | `aes`, `aes-kw`, `cbc`, `pbkdf2`, `sha1`, `sha2` | Encrypted iPhone backups ([RustCrypto](https://github.com/RustCrypto)) |
 | `idevice` | iPhone over USB: usbmuxd, pairing, AFC (TLS via `ring`) |
 | `mtp-rs` | Android over USB (MTP; Windows' own MTP stack on Windows) |
 | `tokio` | A small runtime for the two async phone libraries |
-| `windows`, `windows-sys` | Drive geometry and model, HEIC thumbnails (WIC) on Windows |
+| `windows`, `windows-sys` | Drive geometry and model, HEIC (WIC) and video thumbnails on Windows |
 
 ## Disk space
 
@@ -100,6 +100,7 @@ itself:
 | NTFS volume | built by hand in the tests (nothing here can format NTFS) | — |
 | `testdata/sqlite-*.db`: a table tree, a write-ahead log, deleted rows | SQLite | `testdata/make-sqlite.py` |
 | `photo.heic`, `photo.tif` | `sips` | — |
+| `testdata/video.mov`: a video recorded sideways | macOS's own encoder | `testdata/make-video.swift` |
 | `testdata/iphone-backups/` | Python and `openssl`, in Finder's backup layout | `testdata/make-iphone-backup.py` |
 
 Parsers must never crash on damaged data. The `never_panic` tests damage

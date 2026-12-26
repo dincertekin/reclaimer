@@ -15,11 +15,12 @@ use eframe::egui::{
     load::SizedTexture, pos2, vec2,
 };
 
-use crate::media::Category;
+use crate::media;
 use crate::recovery::FoundFile;
 use crate::ui::icons::{self, Icon};
 use crate::ui::sidebar::SIDEBAR_WIDTH;
-use crate::ui::theme::{Palette, TITLEBAR_HEIGHT, colors, regular, semibold, styled};
+use crate::ui::theme::{Palette, TITLEBAR_HEIGHT, colors, play_mark, regular, semibold, styled};
+use crate::ui::thumbnails;
 use crate::ui::view::ViewMode;
 use crate::ui::{Phase, ReclaimerApp};
 use inspector::INSPECTOR_WIDTH;
@@ -80,8 +81,8 @@ impl ReclaimerApp {
             });
     }
 
-    /// A photo's thumbnail filling `rect` (cropped to fit, like Photos), or
-    /// the file's icon on a gray square.
+    /// A photo or video's thumbnail filling `rect` (cropped to fit, like
+    /// Photos), or the file's icon on a gray square.
     fn thumbnail(
         &mut self,
         ui: &Ui,
@@ -94,7 +95,7 @@ impl ReclaimerApp {
         let palette = colors(ui.ctx());
         ui.painter()
             .rect_filled(rect, CornerRadius::same(radius), palette.fill);
-        let texture = (file.category == Category::Photos)
+        let texture = thumbnails::has_picture(&file.extension)
             .then(|| self.thumbnails.get(&file.path, size))
             .flatten();
         match texture {
@@ -103,6 +104,9 @@ impl ReclaimerApp {
                     .uv(fill_uv(texture))
                     .corner_radius(CornerRadius::same(radius))
                     .paint_at(ui, rect);
+                if media::is_video(&file.extension) {
+                    play_mark(ui, rect);
+                }
             }
             None if rect.width() < 40.0 => {
                 let icon = Rect::from_center_size(rect.center(), rect.size() * icon_scale);

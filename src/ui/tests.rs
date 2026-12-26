@@ -77,6 +77,49 @@ fn scan_an_image_and_browse_the_results() {
     std::fs::remove_dir_all(output).unwrap();
 }
 
+/// Video thumbnails come from the system, so this needs one that has them.
+#[cfg(target_os = "macos")]
+#[test]
+fn videos_have_a_play_button() {
+    use super::view::ViewMode;
+    let testdata = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata");
+    let mut harness = Harness::builder()
+        .with_size(vec2(1080.0, 720.0))
+        .build_eframe(|cc| ReclaimerApp::new(cc, None));
+    let file = |name: &str, category| FoundFile {
+        kind: crate::media::kind_name(&crate::media::extension_of(name)),
+        extension: crate::media::extension_of(name),
+        offset: None,
+        size: 1000,
+        filename: name.into(),
+        path: testdata.join(name),
+        category,
+        complete: true,
+        folder: None,
+        modified: None,
+        recently_deleted: false,
+    };
+    let app = harness.state_mut();
+    app.found = vec![
+        file("video.mov", Category::Media),
+        file("photo.heic", Category::Photos),
+    ];
+    app.phase = Phase::Done;
+    app.view_mode = ViewMode::List;
+    app.selected = Some(0);
+    harness.run_steps(2);
+    step_until(&mut harness, |app| app.thumbnails.idle());
+    shot(&mut harness, "video-list");
+    assert!(harness.query_by_label("Play video").is_some());
+
+    harness.state_mut().view_mode = ViewMode::Grid;
+    harness.state_mut().selected = Some(1);
+    harness.run_steps(2);
+    step_until(&mut harness, |app| app.thumbnails.idle());
+    shot(&mut harness, "video-grid");
+    assert!(harness.query_by_label("Play video").is_none(), "a photo");
+}
+
 #[test]
 fn a_scan_that_failed_is_not_called_complete() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

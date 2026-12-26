@@ -1,11 +1,11 @@
 //! Buttons, menu rows, links, badges: the controls every screen shares.
 
 use eframe::egui::{
-    self, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Response, Sense, Stroke,
-    StrokeKind, Ui, Vec2,
+    self, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke,
+    StrokeKind, Ui, Vec2, vec2,
 };
 
-use super::{RADIUS, colors, regular, semibold};
+use super::{PLAY_FILL, PLAY_TRIANGLE, RADIUS, colors, regular, semibold};
 use crate::ui::icons::{self, Icon};
 
 /// The one blue button per screen.
@@ -178,4 +178,21 @@ pub fn ring(ui: &Ui, rect: Rect, color: Color32, width: f32) {
         Stroke::new(width, color),
         StrokeKind::Outside,
     );
+}
+
+/// Marks the picture in `rect` as a video: a triangle in a dark circle, that
+/// stands out on light and dark pictures alike.
+pub fn play_mark(ui: &Ui, rect: Rect) {
+    let radius = (rect.width().min(rect.height()) * 0.15).clamp(8.0, 26.0);
+    let center = rect.center();
+    ui.painter().circle_filled(center, radius, PLAY_FILL);
+    // Its corners are equally far from the centre, so it looks centred.
+    let reach = radius * 0.55;
+    let corners = vec![
+        center + vec2(reach, 0.0),
+        center + vec2(-reach * 0.5, reach * 0.87),
+        center + vec2(-reach * 0.5, -reach * 0.87),
+    ];
+    ui.painter()
+        .add(Shape::convex_polygon(corners, PLAY_TRIANGLE, Stroke::NONE));
 }

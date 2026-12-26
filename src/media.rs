@@ -46,6 +46,14 @@ impl Category {
     }
 }
 
+/// Moving pictures, as opposed to the audio files in the same category.
+pub fn is_video(ext: &str) -> bool {
+    matches!(
+        ext,
+        "mp4" | "mov" | "m4v" | "avi" | "mkv" | "wmv" | "3gp" | "mts" | "m2ts"
+    )
+}
+
 /// Photos, videos, audio and documents: the files people want back.
 pub fn is_personal(ext: &str) -> bool {
     Category::from_ext(ext) != Category::Other

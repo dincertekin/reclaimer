@@ -53,6 +53,7 @@ impl ReclaimerApp {
     pub(super) fn stop_scan(&mut self) {
         self.cancel_scan();
         self.phase = Phase::Done;
+        self.thumbnails.retry_failed();
         self.stopped = true;
     }
 

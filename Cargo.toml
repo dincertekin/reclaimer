@@ -55,9 +55,16 @@ libc = "0.2"
 
 
 [target.'cfg(windows)'.dependencies]
-# HEIC/RAW thumbnails through Windows' own imaging library (WIC). Same version
+# HEIC/RAW thumbnails through Windows' own imaging library (WIC), and video
+# thumbnails through Explorer's. Same version
 # mtp-rs uses, so nothing extra is built.
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Imaging", "Win32_System_Com"] }
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",

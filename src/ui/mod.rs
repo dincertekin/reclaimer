@@ -384,6 +384,7 @@ impl ReclaimerApp {
                 ScanUpdate::Warning(warning) => self.warnings.push(warning),
                 ScanUpdate::Done => {
                     self.phase = Phase::Done;
+                    self.thumbnails.retry_failed();
                     self.scan_rx = None;
                     self.scan_cancel = None;
                 }

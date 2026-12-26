@@ -1,18 +1,22 @@
 //! The panel beside the results: a preview of the selected file, its details,
 //! and what to do with it.
 
-use eframe::egui::{self, Align2, CornerRadius, Rect, Sense, Stroke, Ui, load::SizedTexture, vec2};
+use eframe::egui::{
+    self, Align2, CornerRadius, CursorIcon, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType,
+    load::SizedTexture, vec2,
+};
 
 use super::{file_glyph, state_badge};
-use crate::media::Category;
+use crate::media;
 use crate::recovery::FoundFile;
 use crate::ui::ReclaimerApp;
 use crate::ui::desktop::{FILE_MANAGER, reveal};
 use crate::ui::format::{format_count, format_date};
 use crate::ui::theme::{
-    RADIUS, badge, colors, primary_button, regular, secondary_button, semibold, styled,
+    RADIUS, badge, colors, play_mark, primary_button, regular, secondary_button, semibold, styled,
     text_truncated,
 };
+use crate::ui::thumbnails;
 
 pub(super) const INSPECTOR_WIDTH: f32 = 300.0;
 const PREVIEW: u32 = 720;
@@ -67,7 +71,8 @@ impl ReclaimerApp {
         }
     }
 
-    /// The whole picture, letterboxed, or the file's icon.
+    /// The whole picture, letterboxed, or the file's icon. A video plays, in
+    /// the system's player, when its picture is clicked.
     fn preview(&mut self, ui: &mut Ui, file: &FoundFile) {
         let palette = colors(ui.ctx());
         let width = ui.available_width();
@@ -75,7 +80,7 @@ impl ReclaimerApp {
         let (preview, _) = ui.allocate_exact_size(vec2(width, width * 0.66), Sense::hover());
         ui.painter()
             .rect_filled(preview, CornerRadius::same(RADIUS), palette.fill);
-        let texture = (file.category == Category::Photos)
+        let texture = thumbnails::has_picture(&file.extension)
             .then(|| self.thumbnails.get(&file.path, PREVIEW))
             .flatten();
         match texture {
@@ -86,6 +91,18 @@ impl ReclaimerApp {
                 egui::Image::from_texture(SizedTexture::from_handle(texture))
                     .corner_radius(CornerRadius::same(RADIUS))
                     .paint_at(ui, fit);
+                if media::is_video(&file.extension) {
+                    play_mark(ui, fit);
+                    let play = ui
+                        .interact(fit, ui.id().with("play"), Sense::click())
+                        .on_hover_cursor(CursorIcon::PointingHand);
+                    play.widget_info(|| {
+                        WidgetInfo::labeled(WidgetType::Button, true, "Play video")
+                    });
+                    if play.clicked() {
+                        let _ = open::that(&file.path);
+                    }
+                }
             }
             None => file_glyph(ui, preview, file, 0.3),
         }

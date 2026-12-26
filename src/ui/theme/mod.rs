@@ -8,8 +8,8 @@ mod controls;
 mod fonts;
 
 pub use controls::{
-    badge, link, menu_item, menu_separator, primary_button, ring, secondary_button, styled,
-    text_truncated,
+    badge, link, menu_item, menu_separator, play_mark, primary_button, ring, secondary_button,
+    styled, text_truncated,
 };
 pub use fonts::{regular, semibold};
 
@@ -118,6 +118,11 @@ pub fn colors(ctx: &egui::Context) -> &'static Palette {
         Theme::Dark => &DARK,
     }
 }
+
+/// The play mark on a video. It sits on a picture, not on the interface, so
+/// it's the same in both appearances.
+pub const PLAY_FILL: Color32 = Color32::from_black_alpha(150);
+pub const PLAY_TRIANGLE: Color32 = Color32::WHITE;
 
 pub const MARGIN: f32 = 32.0;
 pub const RADIUS: u8 = 10;
