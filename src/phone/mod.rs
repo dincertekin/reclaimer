@@ -12,6 +12,7 @@ pub mod android;
 pub mod iphone;
 pub mod iphone_usb;
 pub mod messages;
+pub mod whatsapp;
 
 use std::io;
 use std::path::PathBuf;

@@ -1,5 +1,5 @@
 //! Recovering from an iPhone backup: its photos and attachments, then the
-//! deleted messages still in its Messages database.
+//! deleted messages still in its Messages and WhatsApp databases.
 
 use std::io;
 use std::path::Path;
@@ -7,7 +7,7 @@ use std::path::Path;
 use super::{FoundFile, Reporter, ScanUpdate, output};
 use crate::media::{Category, extension_of, kind_name};
 use crate::phone::iphone::{self, Backup};
-use crate::phone::messages;
+use crate::phone::messages::{self, Message};
 
 pub(super) fn recover(backup: &Backup, output_dir: &Path, reporter: &Reporter) -> io::Result<()> {
     reporter.send(ScanUpdate::Stage("Reading the backup\u{2026}"));
@@ -51,15 +51,28 @@ pub(super) fn recover(backup: &Backup, output_dir: &Path, reporter: &Reporter) -
     recover_messages(backup, &folder, reporter)
 }
 
-/// Writes the deleted messages, if there are any, to one text file.
+/// Writes the deleted messages of each app, if there are any, to a text file.
 fn recover_messages(backup: &Backup, scan_folder: &Path, reporter: &Reporter) -> io::Result<()> {
-    // A damaged Messages database shouldn't cost the photos already saved.
-    let messages = iphone::deleted_messages(backup).unwrap_or_default();
+    // A damaged database shouldn't cost what was already saved.
+    let imessages = iphone::deleted_messages(backup).unwrap_or_default();
+    save_messages("Messages", &imessages, backup, scan_folder, reporter)?;
+    let whatsapp = iphone::deleted_whatsapp_messages(backup).unwrap_or_default();
+    save_messages("WhatsApp", &whatsapp, backup, scan_folder, reporter)
+}
+
+fn save_messages(
+    app: &str,
+    messages: &[Message],
+    backup: &Backup,
+    scan_folder: &Path,
+    reporter: &Reporter,
+) -> io::Result<()> {
     if messages.is_empty() || reporter.is_cancelled() {
         return Ok(());
     }
-    let path = output::destination(scan_folder, "/Messages", "Deleted Messages.txt")?;
-    let text = messages::document(&backup.device, &messages);
+    let folder = format!("/{app}");
+    let path = output::destination(scan_folder, &folder, "Deleted Messages.txt")?;
+    let text = messages::document(&backup.device, app, messages);
     std::fs::write(&path, &text)?;
     reporter.send(ScanUpdate::Found(FoundFile {
         kind: kind_name("txt"),
@@ -70,7 +83,7 @@ fn recover_messages(backup: &Backup, scan_folder: &Path, reporter: &Reporter) ->
         filename: output::file_name(&path),
         path,
         complete: true,
-        folder: Some("/Messages".into()),
+        folder: Some(folder),
         modified: None,
         recently_deleted: false,
     }));

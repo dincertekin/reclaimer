@@ -21,15 +21,18 @@ use crate::sqlite::{Database, Table, Value};
 pub struct Message {
     pub sent: Option<Modified>,
     pub from_me: bool,
-    /// The other person's phone number or email, when known.
+    /// The other person's name, phone number or email, or the group's name,
+    /// when known.
     pub contact: Option<String>,
+    /// Who in a group sent it, when known.
+    pub sender: Option<String>,
     pub text: String,
     /// Still in Recently Deleted, rather than read from free space.
     pub recently_deleted: bool,
 }
 
 /// Seconds from 1970 to 2001, where Apple's clock starts.
-const APPLE_EPOCH: i64 = 978_307_200;
+pub(super) const APPLE_EPOCH: i64 = 978_307_200;
 
 /// Every deleted message that can still be read, oldest first.
 pub fn deleted_messages(db: Vec<u8>, wal: Option<&[u8]>) -> io::Result<Vec<Message>> {
@@ -71,6 +74,7 @@ pub fn deleted_messages(db: Vec<u8>, wal: Option<&[u8]>) -> io::Result<Vec<Messa
             contact: get(columns.handle)
                 .and_then(Value::as_int)
                 .and_then(|h| contacts.get(&h).cloned()),
+            sender: None,
             text,
             recently_deleted,
         })
@@ -165,8 +169,8 @@ fn attributed_text(blob: &[u8]) -> Option<String> {
     Some(String::from_utf8_lossy(text).into_owned())
 }
 
-/// A plain-text document listing the messages, grouped by contact.
-pub fn document(device: &str, messages: &[Message]) -> String {
+/// A plain-text document listing messages from `app`, grouped by contact.
+pub fn document(device: &str, app: &str, messages: &[Message]) -> String {
     let mut by_contact: Vec<(&str, Vec<&Message>)> = Vec::new();
     for m in messages {
         let contact = m.contact.as_deref().unwrap_or("Unknown contact");
@@ -177,9 +181,16 @@ pub fn document(device: &str, messages: &[Message]) -> String {
     }
 
     let mut out = format!("Deleted messages from {device}\n\n");
-    out += "Recovered by Reclaimer from the Messages database in an iPhone backup.\n";
-    out += "Messages marked (Recently Deleted) were still in that album. The others\n";
-    out += "were read from the database's free space: some may be cut short, and a\n";
+    let _ = writeln!(
+        out,
+        "Recovered by Reclaimer from the {app} database in an iPhone backup."
+    );
+    if messages.iter().any(|message| message.recently_deleted) {
+        out += "Messages marked (Recently Deleted) were still in that album. The others\n";
+        out += "were read from the database's free space: some may be cut short, and a\n";
+    } else {
+        out += "They were read from the database's free space: some may be cut short, and a\n";
+    }
     out += "message that was edited may also appear as it was before the edit.\n";
     for (contact, list) in by_contact {
         let _ = write!(out, "\n── {contact} ──\n\n");
@@ -191,7 +202,11 @@ pub fn document(device: &str, messages: &[Message]) -> String {
                     t.year, t.month, t.day, t.hour, t.minute
                 )
             });
-            let who = if m.from_me { "Me" } else { contact };
+            let who = if m.from_me {
+                "Me"
+            } else {
+                m.sender.as_deref().unwrap_or(contact)
+            };
             let trash = if m.recently_deleted {
                 " (Recently Deleted)"
             } else {

@@ -6,6 +6,7 @@
 #       Messages:    Menu.pdf (an attachment)
 #       WhatsApp:    one image
 #       sms.db:      messages, three deleted and one in Recently Deleted
+#       ChatStorage.sqlite: WhatsApp messages, four deleted (one with its chat)
 #       plus a settings file that is not a photo or attachment
 #   00008110-000F00DFEEDBEEF01/  an encrypted backup (listed, not readable)
 #   python3 testdata/make-iphone-backup.py
@@ -97,6 +98,43 @@ s.close()
 sms = open(sms_db, "rb").read()
 os.remove(sms_db)
 
+# WhatsApp: a cut-down ChatStorage.sqlite with the real table and column names.
+# Rows 1 and 2 still exist; row 2's status changed after it was sent, which
+# leaves an old copy of it in free space.
+wa_db = os.path.join(HERE, "whatsapp.tmp")
+if os.path.exists(wa_db):
+    os.remove(wa_db)
+w = sqlite3.connect(wa_db)
+w.execute("PRAGMA secure_delete = OFF")
+w.execute("CREATE TABLE ZWACHATSESSION ( Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER, ZSESSIONTYPE INTEGER, ZCONTACTJID VARCHAR, ZPARTNERNAME VARCHAR )")
+w.execute("CREATE TABLE ZWAGROUPMEMBER ( Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER, ZCHATSESSION INTEGER, ZCONTACTNAME VARCHAR, ZMEMBERJID VARCHAR )")
+w.execute("CREATE TABLE ZWAMESSAGE ( Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER, ZISFROMME INTEGER, ZMESSAGESTATUS INTEGER, ZMESSAGETYPE INTEGER, ZCHATSESSION INTEGER, ZGROUPMEMBER INTEGER, ZMESSAGEDATE TIMESTAMP, ZFROMJID VARCHAR, ZSTANZAID VARCHAR, ZTEXT VARCHAR, ZTOJID VARCHAR )")
+person, stranger, group = "447700900123@s.whatsapp.net", "447700900456@s.whatsapp.net", "120363000000000001@g.us"
+w.executemany("INSERT INTO ZWACHATSESSION VALUES (?, 4, 1, ?, ?, ?)",
+              [(1, 0, person, "Ayşe"), (2, 1, group, "Hiking club"), (3, 0, stranger, None)])
+w.execute("INSERT INTO ZWAGROUPMEMBER VALUES (1, 6, 1, 2, 'Tom', '447700900789@s.whatsapp.net')")
+apple = lambda unix: unix - 978307200
+for pk, me, chat, member, when, sender, text, to in [
+    (1, 0, 1, None, apple(1793901000), person, "Still here, first", None),
+    (2, 1, 1, None, apple(1793901060) + 0.25, None, "Still here, second", person),
+    (3, 0, 1, None, apple(1793901120) + 0.5, person, "The parcel is with the neighbour", None),  # deleted
+    (4, 0, 2, 1, apple(1793901180), group, "Meet at the north gate 🥾", None),                   # deleted
+    (5, 1, 1, None, apple(1793901240) + 0.75, None, "Thanks, I'll pick it up", person),          # deleted
+    (6, 0, 3, None, apple(1793901300), stranger, "Is the bike still for sale?", None),           # deleted, with its chat
+]:
+    w.execute("INSERT INTO ZWAMESSAGE VALUES (?, 9, 1, ?, 1, 0, ?, ?, ?, ?, ?, ?, ?)",
+              (pk, me, chat, member, when, sender, f"3EB0C0FFEE{pk:04}", text, to))
+w.commit()
+w.execute("UPDATE ZWAMESSAGE SET ZMESSAGESTATUS = 8, Z_OPT = 300 WHERE Z_PK = 2")
+w.commit()
+for pk in (3, 4, 5, 6):
+    w.execute("DELETE FROM ZWAMESSAGE WHERE Z_PK = ?", (pk,))
+    w.commit()
+w.execute("DELETE FROM ZWACHATSESSION WHERE Z_PK = 3")
+w.commit(); w.close()
+whatsapp = open(wa_db, "rb").read()
+os.remove(wa_db)
+
 entries = [
     ("CameraRollDomain", "Media/DCIM", 2, None),
     ("CameraRollDomain", "Media/DCIM/100APPLE", 2, None),
@@ -106,6 +144,7 @@ entries = [
     ("MediaDomain", "Library/SMS/Attachments/3a/10/7C1D-44E2/Menu.pdf", 1, pdf),
     ("AppDomainGroup-group.net.whatsapp.WhatsApp.shared",
      "Message/Media/447700900123@s.whatsapp.net/9/f/9f8e2d1c.jpg", 1, photo2),
+    ("AppDomainGroup-group.net.whatsapp.WhatsApp.shared", "ChatStorage.sqlite", 1, whatsapp),
     ("HomeDomain", "Library/Preferences/com.apple.example.plist", 1, b"<plist/>"),
     ("HomeDomain", "Library/SMS/sms.db", 1, sms),
 ]

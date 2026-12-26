@@ -318,6 +318,12 @@ fn iphone_backup_recovers_camera_roll_and_attachments() {
             ),
             ("/Messages".into(), "Menu.pdf".into(), false, true),
             ("/WhatsApp".into(), "9f8e2d1c.jpg".into(), false, true),
+            (
+                "/WhatsApp".into(),
+                "Deleted Messages.txt".into(),
+                false,
+                true
+            ),
         ]
     );
     let folder = app.scan_folder.clone().unwrap();

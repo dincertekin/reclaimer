@@ -14,6 +14,7 @@ use plist::{Dictionary, Value as Plist};
 
 use crate::fs::Modified;
 use crate::phone::messages::{self, Message};
+use crate::phone::whatsapp;
 use crate::sqlite::{Database, Table};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,17 +114,15 @@ fn read_backup(dir: &Path) -> Option<Backup> {
 }
 
 /// What we recover, by domain and path prefix, and the folder it goes in.
+const WHATSAPP_DOMAIN: &str = "AppDomainGroup-group.net.whatsapp.WhatsApp.shared";
 const KINDS: &[(&str, &str, &str)] = &[
     ("CameraRollDomain", "Media/DCIM/", "/Camera Roll"),
     ("MediaDomain", "Library/SMS/Attachments/", "/Messages"),
-    (
-        "AppDomainGroup-group.net.whatsapp.WhatsApp.shared",
-        "Message/Media/",
-        "/WhatsApp",
-    ),
+    (WHATSAPP_DOMAIN, "Message/Media/", "/WhatsApp"),
 ];
 const PHOTOS_LIBRARY: &str = "Media/PhotoData/Photos.sqlite";
 const MESSAGES_DB: &str = "Library/SMS/sms.db";
+const WHATSAPP_DB: &str = "ChatStorage.sqlite";
 
 /// The backup's file list: Manifest.db's Files table.
 struct Manifest<'a> {
@@ -270,6 +269,16 @@ pub fn deleted_messages(backup: &Backup) -> io::Result<Vec<Message>> {
     messages::deleted_messages(db, wal.as_deref())
 }
 
+/// The same from WhatsApp's database.
+pub fn deleted_whatsapp_messages(backup: &Backup) -> io::Result<Vec<Message>> {
+    let manifest = Manifest::open(backup)?;
+    let Some(db) = manifest.read(WHATSAPP_DOMAIN, WHATSAPP_DB) else {
+        return Ok(Vec::new());
+    };
+    let wal = manifest.read(WHATSAPP_DOMAIN, &format!("{WHATSAPP_DB}-wal"));
+    whatsapp::deleted_messages(db, wal.as_deref())
+}
+
 /// Size and modification time from a file's archived metadata (an
 /// NSKeyedArchiver property list whose second object is the file record).
 fn file_metadata(blob: &[u8]) -> (Option<u64>, Option<Modified>) {
@@ -414,13 +423,55 @@ mod tests {
         );
         assert_eq!(found[0].sent, Some(Modified::Utc(1_793_900_120)));
 
-        let text = messages::document("Test iPhone", &found);
+        let text = messages::document("Test iPhone", "Messages", &found);
         assert!(text.contains("── +447700900123 ──"));
         assert!(text.contains("Me\n    Running late, sorry"));
         assert!(text.contains("friend@example.com (Recently Deleted)\n    Call me when you can"));
         assert!(
             !text.contains("dinner"),
             "messages still in the conversation are not listed"
+        );
+    }
+
+    #[test]
+    fn deleted_whatsapp_messages_from_free_space() {
+        let backup = read_backup(&fixtures().join("00008110-000A1B2C3D4E5F6A")).unwrap();
+        let found = deleted_whatsapp_messages(&backup).unwrap();
+        let summary: Vec<_> = found
+            .iter()
+            .map(|m| {
+                (
+                    m.contact.as_deref().unwrap(),
+                    m.sender.as_deref(),
+                    m.from_me,
+                    m.text.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("Ayşe", None, false, "The parcel is with the neighbour"),
+                (
+                    "Hiking club",
+                    Some("Tom"),
+                    false,
+                    "Meet at the north gate 🥾"
+                ),
+                ("Ayşe", None, true, "Thanks, I'll pick it up"),
+                // Its whole chat was deleted, and had no name.
+                ("+447700900456", None, false, "Is the bike still for sale?"),
+            ]
+        );
+        assert_eq!(found[0].sent, Some(Modified::Utc(1_793_901_120)));
+
+        let text = messages::document("Test iPhone", "WhatsApp", &found);
+        assert!(text.contains("from the WhatsApp database"));
+        assert!(text.contains("── Hiking club ──"));
+        assert!(text.contains("Tom\n    Meet at the north gate"));
+        assert!(
+            !text.contains("Still here"),
+            "an old copy of a message that still exists is not a deleted one"
         );
     }
 
