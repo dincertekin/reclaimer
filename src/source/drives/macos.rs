@@ -9,9 +9,9 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use plist::{Dictionary, Value};
 use super::Drive;
 use crate::source::FileSource;
+use plist::{Dictionary, Value};
 
 pub fn list() -> io::Result<Vec<Drive>> {
     let listing = diskutil(&["list", "-plist"])?;
@@ -23,7 +23,10 @@ pub fn list() -> io::Result<Vec<Drive>> {
     let mut drives = Vec::new();
     // APFS containers are virtual disks that live on a physical one; they
     // are covered by the physical disk they sit on.
-    for disk in entries.iter().filter(|e| !e.contains_key("APFSPhysicalStores")) {
+    for disk in entries
+        .iter()
+        .filter(|e| !e.contains_key("APFSPhysicalStores"))
+    {
         let id = string(disk, "DeviceIdentifier");
         let info = diskutil(&["info", "-plist", id])?;
         if string(&info, "VirtualOrPhysical") == "Virtual" {
@@ -32,7 +35,10 @@ pub fn list() -> io::Result<Vec<Drive>> {
 
         // Volumes: the disk's own partitions plus those of any APFS
         // container stored on it.
-        let mut volumes: Vec<&Dictionary> = array(disk, "Partitions").iter().filter_map(Value::as_dictionary).collect();
+        let mut volumes: Vec<&Dictionary> = array(disk, "Partitions")
+            .iter()
+            .filter_map(Value::as_dictionary)
+            .collect();
         let prefix = format!("{id}s");
         for container in &entries {
             let on_this_disk = array(container, "APFSPhysicalStores")
@@ -40,7 +46,11 @@ pub fn list() -> io::Result<Vec<Drive>> {
                 .filter_map(Value::as_dictionary)
                 .any(|s| string(s, "DeviceIdentifier").starts_with(&prefix));
             if on_this_disk {
-                volumes.extend(array(container, "APFSVolumes").iter().filter_map(Value::as_dictionary));
+                volumes.extend(
+                    array(container, "APFSVolumes")
+                        .iter()
+                        .filter_map(Value::as_dictionary),
+                );
             }
         }
 
@@ -63,14 +73,15 @@ pub fn list() -> io::Result<Vec<Drive>> {
         // Apple silicon and T2 Macs encrypt their internal SSD in hardware,
         // always — even without FileVault.
         let internal = boolean(&info, "Internal");
-        let encrypted = internal && (string(&info, "BusProtocol") == "Apple Fabric" || model.starts_with("APPLE SSD"));
+        let encrypted = internal
+            && (string(&info, "BusProtocol") == "Apple Fabric" || model.starts_with("APPLE SSD"));
 
         drives.push(Drive {
-            path:         PathBuf::from(format!("/dev/r{id}")),
+            path: PathBuf::from(format!("/dev/r{id}")),
             name,
             model,
-            size:         integer(&info, "TotalSize"),
-            removable:    !internal,
+            size: integer(&info, "TotalSize"),
+            removable: !internal,
             encrypted,
             mount_points: mounted.iter().map(|(m, _)| PathBuf::from(m)).collect(),
         });
@@ -90,7 +101,7 @@ pub fn open(path: &Path) -> io::Result<FileSource> {
 
 fn geometry(file: &File) -> io::Result<(u64, u64)> {
     // From <sys/disk.h>: _IOR('d', 24, uint32_t) and _IOR('d', 25, uint64_t)
-    const DKIOCGETBLOCKSIZE:  libc::c_ulong = 0x4004_6418;
+    const DKIOCGETBLOCKSIZE: libc::c_ulong = 0x4004_6418;
     const DKIOCGETBLOCKCOUNT: libc::c_ulong = 0x4008_6419;
 
     let mut block_size: u32 = 0;
@@ -139,7 +150,10 @@ fn open_with_authorization(path: &Path) -> io::Result<File> {
 /// closed the socket without sending one (the user cancelled).
 fn receive_fd(socket: &OwnedFd) -> io::Result<Option<OwnedFd>> {
     let mut data = [0u8; 64];
-    let mut iov = libc::iovec { iov_base: data.as_mut_ptr().cast(), iov_len: data.len() };
+    let mut iov = libc::iovec {
+        iov_base: data.as_mut_ptr().cast(),
+        iov_len: data.len(),
+    };
     // u64 storage keeps the control buffer aligned for cmsghdr.
     let mut control = [0u64; 8];
 
@@ -156,7 +170,10 @@ fn receive_fd(socket: &OwnedFd) -> io::Result<Option<OwnedFd>> {
             return Err(io::Error::last_os_error());
         }
         let cmsg = libc::CMSG_FIRSTHDR(&msg);
-        if cmsg.is_null() || (*cmsg).cmsg_level != libc::SOL_SOCKET || (*cmsg).cmsg_type != libc::SCM_RIGHTS {
+        if cmsg.is_null()
+            || (*cmsg).cmsg_level != libc::SOL_SOCKET
+            || (*cmsg).cmsg_type != libc::SCM_RIGHTS
+        {
             return Ok(None);
         }
         let fd = std::ptr::read_unaligned(libc::CMSG_DATA(cmsg) as *const libc::c_int);
@@ -167,7 +184,10 @@ fn receive_fd(socket: &OwnedFd) -> io::Result<Option<OwnedFd>> {
 fn diskutil(args: &[&str]) -> io::Result<Dictionary> {
     let output = Command::new("/usr/sbin/diskutil").args(args).output()?;
     if !output.status.success() {
-        return Err(io::Error::other(format!("diskutil {} failed", args.join(" "))));
+        return Err(io::Error::other(format!(
+            "diskutil {} failed",
+            args.join(" ")
+        )));
     }
     Value::from_reader_xml(&output.stdout[..])
         .ok()
@@ -176,7 +196,10 @@ fn diskutil(args: &[&str]) -> io::Result<Dictionary> {
 }
 
 fn array<'a>(dict: &'a Dictionary, key: &str) -> &'a [Value] {
-    dict.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+    dict.get(key)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
 }
 
 fn string<'a>(dict: &'a Dictionary, key: &str) -> &'a str {
@@ -184,7 +207,9 @@ fn string<'a>(dict: &'a Dictionary, key: &str) -> &'a str {
 }
 
 fn integer(dict: &Dictionary, key: &str) -> u64 {
-    dict.get(key).and_then(Value::as_unsigned_integer).unwrap_or(0)
+    dict.get(key)
+        .and_then(Value::as_unsigned_integer)
+        .unwrap_or(0)
 }
 
 fn boolean(dict: &Dictionary, key: &str) -> bool {
@@ -196,10 +221,24 @@ mod tests {
     #[test]
     fn lists_this_macs_internal_disk() {
         let drives = super::list().unwrap();
-        let internal = drives.iter().find(|d| !d.removable).expect("no internal disk");
+        let internal = drives
+            .iter()
+            .find(|d| !d.removable)
+            .expect("no internal disk");
         assert!(internal.size > 0);
-        assert!(internal.encrypted, "this Mac's internal SSD should be detected as encrypted");
-        assert!(internal.mount_points.iter().any(|m| m == std::path::Path::new("/")));
+        // CI runs on virtual Macs, whose disk isn't Apple's encrypted SSD.
+        if std::env::var_os("CI").is_none() {
+            assert!(
+                internal.encrypted,
+                "this Mac's internal SSD should be detected as encrypted"
+            );
+        }
+        assert!(
+            internal
+                .mount_points
+                .iter()
+                .any(|m| m == std::path::Path::new("/"))
+        );
         eprintln!("{drives:#?}");
     }
 }

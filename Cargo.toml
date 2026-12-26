@@ -17,6 +17,11 @@ default = ["tls-ring"]
 tls-ring       = ["idevice/ring"]
 tls-rustcrypto = ["idevice/rustcrypto"]
 
+[profile.dev.package."*"]
+# Dependencies are rarely stepped through, and their debug info takes up most
+# of target/. Reclaimer's own code keeps its debug info.
+debug = false
+
 [profile.release]
 # Small, fast binary: whole-program optimisation, no debug symbols.
 lto = "thin"
@@ -36,6 +41,14 @@ mtp-rs  = "0.38"
 tokio   = { version = "1", features = ["rt", "time"] }
 chrono  = { version = "0.4", default-features = false }
 egui-phosphor = "0.12.0"
+# Encrypted iPhone backups: AES-256-CBC files, RFC 3394 wrapped keys, and
+# PBKDF2 to make a key from the password.
+aes    = "0.8"
+aes-kw = "0.2"
+cbc    = "0.1"
+pbkdf2 = "0.12"
+sha1   = "0.10"
+sha2   = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

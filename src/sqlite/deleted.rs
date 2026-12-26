@@ -22,13 +22,18 @@
 use std::collections::HashSet;
 use std::io;
 
-use super::{Database, Value, be32, column_names, decode, rowid_alias, value_size, varint};
+use super::record::{be32, decode, value_size, varint};
+use super::schema::{column_names, rowid_alias};
+use super::{Database, Value};
+
+/// A row as read from a page: its rowid, when that survived, and its values.
+type RawRow = (Option<i64>, Vec<Value>);
 
 /// A row found in free space. Its INTEGER PRIMARY KEY column holds the rowid
 /// when it survived.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeletedRow {
-    pub rowid:  Option<i64>,
+    pub rowid: Option<i64>,
     pub values: Vec<Value>,
 }
 
@@ -40,7 +45,12 @@ const TABLE_INTERIOR: u8 = 0x05;
 /// What a row of the table looks like.
 struct Shape {
     columns: usize,
-    alias:   Option<usize>,
+    alias: Option<usize>,
+}
+
+/// Text that wasn't valid UTF-8, so `decode` put replacement marks in it.
+fn is_damaged_text(value: &Value) -> bool {
+    matches!(value, Value::Text(text) if text.contains('\u{FFFD}'))
 }
 
 impl Shape {
@@ -53,7 +63,7 @@ impl Shape {
             && self.alias.is_none_or(|i| values.get(i).is_none_or(|v| *v == Value::Null))
             && values.iter().any(|v| *v != Value::Null)
             // A carved row's start was guessed: damaged text means a wrong guess.
-            && !(carved && values.iter().any(|v| matches!(v, Value::Text(t) if t.contains('\u{FFFD}'))))
+            && !(carved && values.iter().any(is_damaged_text))
     }
 
     /// The row with every column present and the rowid in its alias column.
@@ -70,7 +80,10 @@ impl Database {
     /// Rows deleted from `table` that can still be read, oldest page first.
     pub fn deleted_rows(&self, table: &str) -> io::Result<Vec<DeletedRow>> {
         let (root, sql) = self.schema(table)?;
-        let shape = Shape { columns: column_names(&sql).len(), alias: rowid_alias(&sql) };
+        let shape = Shape {
+            columns: column_names(&sql).len(),
+            alias: rowid_alias(&sql),
+        };
         if shape.columns == 0 {
             return Ok(Vec::new());
         }
@@ -117,25 +130,42 @@ impl Database {
     /// including frames already replaced or left over from older logs.
     fn page_versions(&self) -> impl Iterator<Item = (u32, &[u8])> {
         let size = self.page_size;
-        let main = self.bytes.chunks_exact(size).zip(1u32..).map(|(page, n)| (n, page));
-        let frames = self.wal.get(32..).unwrap_or_default().chunks_exact(24 + size).filter_map(|frame| Some((be32(frame)?, &frame[24..])));
+        let main = self
+            .bytes
+            .chunks_exact(size)
+            .zip(1u32..)
+            .map(|(page, n)| (n, page));
+        let frames = self
+            .wal
+            .get(32..)
+            .unwrap_or_default()
+            .chunks_exact(24 + size)
+            .filter_map(|frame| Some((be32(frame)?, &frame[24..])));
         main.chain(frames)
     }
 
     /// Rows still referenced by a page's cell pointers. On a page that is
     /// in use these are live rows; on a free page or an old copy, they may
     /// have been deleted since.
-    fn intact_cells(&self, page: &[u8], header: usize, shape: &Shape, out: &mut Vec<(Option<i64>, Vec<Value>)>) {
-        let Some(cells) = be16(page, header + 3) else { return };
+    fn intact_cells(&self, page: &[u8], header: usize, shape: &Shape, out: &mut Vec<RawRow>) {
+        let Some(cells) = be16(page, header + 3) else {
+            return;
+        };
         for i in 0..cells as usize {
-            let Some(cell) = be16(page, header + 8 + 2 * i) else { return };
+            let Some(cell) = be16(page, header + 8 + 2 * i) else {
+                return;
+            };
             let cell = cell as usize;
-            let Some(rest) = page.get(cell..) else { continue };
+            let Some(rest) = page.get(cell..) else {
+                continue;
+            };
             let (len, n1) = varint(rest);
             let Some(rest) = rest.get(n1..) else { continue };
             let (rowid, n2) = varint(rest);
             // A row that spilled onto overflow pages may have lost them; skip it.
-            let Ok(payload) = self.payload(page, cell + n1 + n2, len as usize) else { continue };
+            let Ok(payload) = self.payload(page, cell + n1 + n2, len as usize) else {
+                continue;
+            };
             if let Some(values) = record(&payload, 0, payload.len(), None)
                 && shape.fits(&values, false)
             {
@@ -147,11 +177,13 @@ impl Database {
 
 /// Rows in a leaf page's free blocks: a chain, in ascending order, of
 /// (next, size) headers each followed by free space.
-fn carve_free_blocks(page: &[u8], header: usize, shape: &Shape, out: &mut Vec<(Option<i64>, Vec<Value>)>) {
+fn carve_free_blocks(page: &[u8], header: usize, shape: &Shape, out: &mut Vec<RawRow>) {
     let mut block = be16(page, header + 1).unwrap_or(0) as usize;
     let mut steps = 0;
     while block != 0 && steps < 1000 {
-        let (Some(next), Some(size)) = (be16(page, block), be16(page, block + 2)) else { break };
+        let (Some(next), Some(size)) = (be16(page, block), be16(page, block + 2)) else {
+            break;
+        };
         let end = (block + size as usize).min(page.len());
         carve_free_block(page, block, end, shape, out);
         if (next as usize) <= block {
@@ -165,10 +197,17 @@ fn carve_free_blocks(page: &[u8], header: usize, shape: &Shape, out: &mut Vec<(O
 /// Rows in the unused gap between a page's cell pointers and its cells:
 /// rows a page held before it was split, with their headers intact, and
 /// free blocks the gap has since swallowed, with their (next, size) headers.
-fn carve_gap(page: &[u8], header: usize, header_size: usize, shape: &Shape, out: &mut Vec<(Option<i64>, Vec<Value>)>) {
-    let (Some(cells), Some(content)) = (be16(page, header + 3), be16(page, header + 5)) else { return };
+fn carve_gap(page: &[u8], header: usize, header_size: usize, shape: &Shape, out: &mut Vec<RawRow>) {
+    let (Some(cells), Some(content)) = (be16(page, header + 3), be16(page, header + 5)) else {
+        return;
+    };
     let start = header + header_size + 2 * cells as usize;
-    let end = if content == 0 { 65_536 } else { content as usize }.min(page.len());
+    let end = if content == 0 {
+        65_536
+    } else {
+        content as usize
+    }
+    .min(page.len());
     let mut at = start;
     while at < end {
         if let Some((rowid, values, next)) = whole_cell(page, at, end, shape) {
@@ -177,7 +216,9 @@ fn carve_gap(page: &[u8], header: usize, header_size: usize, shape: &Shape, out:
             continue;
         }
         // A free block's size must match the cells parsed inside it exactly.
-        let block_end = be16(page, at + 2).map(|size| at + size as usize).filter(|&e| e > at + 4 && e <= end);
+        let block_end = be16(page, at + 2)
+            .map(|size| at + size as usize)
+            .filter(|&e| e > at + 4 && e <= end);
         if let Some(block_end) = block_end {
             let mut found = Vec::new();
             let used = carve_free_block(page, at, block_end, shape, &mut found);
@@ -195,10 +236,18 @@ fn carve_gap(page: &[u8], header: usize, header_size: usize, shape: &Shape, out:
 /// A cell was: payload length, rowid, record header length, serial types,
 /// values; the block's 4-byte header overwrote its start.
 /// Returns where the last cell found ends.
-fn carve_free_block(page: &[u8], start: usize, end: usize, shape: &Shape, out: &mut Vec<(Option<i64>, Vec<Value>)>) -> usize {
+fn carve_free_block(
+    page: &[u8],
+    start: usize,
+    end: usize,
+    shape: &Shape,
+    out: &mut Vec<RawRow>,
+) -> usize {
     let mut cell = start;
     while cell + 4 < end {
-        let Some((values, body_end)) = clobbered_cell(page, cell, end, shape) else { break };
+        let Some((values, body_end)) = clobbered_cell(page, cell, end, shape) else {
+            break;
+        };
         out.push((None, values));
         cell = body_end;
     }
@@ -208,7 +257,12 @@ fn carve_free_block(page: &[u8], start: usize, end: usize, shape: &Shape, out: &
 /// A cell whose first 4 bytes are gone. Depending on how long its payload
 /// length and rowid were, what survives starts with the header length, or
 /// with the serial types, or (for 1-byte lengths) one type later still.
-fn clobbered_cell(page: &[u8], cell: usize, end: usize, shape: &Shape) -> Option<(Vec<Value>, usize)> {
+fn clobbered_cell(
+    page: &[u8],
+    cell: usize,
+    end: usize,
+    shape: &Shape,
+) -> Option<(Vec<Value>, usize)> {
     let types = cell + 4;
     let header_at = |at: usize| {
         let (header_len, n) = varint(page.get(at..end)?);
@@ -229,12 +283,21 @@ fn clobbered_cell(page: &[u8], cell: usize, end: usize, shape: &Shape) -> Option
         values.insert(0, Value::Null);
         Some((values, body_end))
     };
-    let candidates = [header_at(types), types_only(), lost_first()].into_iter().chain((types + 1..=cell + 12).map(header_at));
-    candidates.flatten().find(|(values, _)| shape.fits(values, true))
+    let candidates = [header_at(types), types_only(), lost_first()]
+        .into_iter()
+        .chain((types + 1..=cell + 12).map(header_at));
+    candidates
+        .flatten()
+        .find(|(values, _)| shape.fits(values, true))
 }
 
 /// A complete cell at `at` whose payload length matches its record exactly.
-fn whole_cell(page: &[u8], at: usize, end: usize, shape: &Shape) -> Option<(i64, Vec<Value>, usize)> {
+fn whole_cell(
+    page: &[u8],
+    at: usize,
+    end: usize,
+    shape: &Shape,
+) -> Option<(i64, Vec<Value>, usize)> {
     let (len, n1) = varint(page.get(at..end)?);
     let (rowid, n2) = varint(page.get(at + n1..end)?);
     let start = at + n1 + n2;
@@ -243,7 +306,9 @@ fn whole_cell(page: &[u8], at: usize, end: usize, shape: &Shape) -> Option<(i64,
         return None;
     }
     let values = record(page, start, payload_end, None)?;
-    shape.fits(&values, true).then_some((rowid as i64, values, payload_end))
+    shape
+        .fits(&values, true)
+        .then_some((rowid as i64, values, payload_end))
 }
 
 /// A record in `b[start..end]` that fills it exactly.
@@ -257,7 +322,13 @@ fn record(b: &[u8], start: usize, end: usize, columns: Option<usize>) -> Option<
 /// Serial types from `types`, ending exactly at `header_end` or after
 /// `columns` of them, then the values that follow. Returns the values and
 /// where they end, which must be within `end`.
-fn record_parts(b: &[u8], mut pos: usize, header_end: Option<usize>, columns: Option<usize>, end: usize) -> Option<(Vec<Value>, usize)> {
+fn record_parts(
+    b: &[u8],
+    mut pos: usize,
+    header_end: Option<usize>,
+    columns: Option<usize>,
+    end: usize,
+) -> Option<(Vec<Value>, usize)> {
     let mut kinds = Vec::new();
     loop {
         match (header_end, columns) {
@@ -313,7 +384,16 @@ mod tests {
     fn numbers(rows: &[DeletedRow]) -> Vec<i64> {
         let mut numbers: Vec<i64> = rows
             .iter()
-            .map(|r| r.values[2].as_text().unwrap().split(' ').nth(1).unwrap().parse().unwrap())
+            .map(|r| {
+                r.values[2]
+                    .as_text()
+                    .unwrap()
+                    .split(' ')
+                    .nth(1)
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            })
             .collect();
         numbers.sort();
         numbers
@@ -324,13 +404,30 @@ mod tests {
         let db = Database::open(fixture("sqlite-deleted.db")).unwrap();
         let rows = db.deleted_rows("message").unwrap();
         // Rows 206–236 were on the page that became the freelist's trunk: gone.
-        let expected: Vec<i64> = [5, 77, 150].into_iter().chain(200..=205).chain(237..=260).collect();
+        let expected: Vec<i64> = [5, 77, 150]
+            .into_iter()
+            .chain(200..=205)
+            .chain(237..=260)
+            .collect();
         assert_eq!(numbers(&rows), expected);
 
         // Every column comes back, with the rowid where it survived.
-        let row = rows.iter().find(|r| r.values[1].as_text() == Some("GUID-0077")).unwrap();
-        assert_eq!(row.values[2].as_text(), Some(&*format!("message 77 {}", "x".repeat(77 % 40))));
-        assert_eq!(&row.values[3..], [Value::Int(3), Value::Int(700_000_000_000_000_077), Value::Int(1)]);
+        let row = rows
+            .iter()
+            .find(|r| r.values[1].as_text() == Some("GUID-0077"))
+            .unwrap();
+        assert_eq!(
+            row.values[2].as_text(),
+            Some(&*format!("message 77 {}", "x".repeat(77 % 40)))
+        );
+        assert_eq!(
+            &row.values[3..],
+            [
+                Value::Int(3),
+                Value::Int(700_000_000_000_000_077),
+                Value::Int(1)
+            ]
+        );
         if let Some(id) = row.rowid {
             assert_eq!((id, &row.values[0]), (77, &Value::Int(77)));
         }
@@ -338,7 +435,10 @@ mod tests {
 
     #[test]
     fn rows_deleted_in_the_log_survive_in_the_main_file() {
-        let (main, wal) = (fixture("sqlite-deleted-wal.db"), fixture("sqlite-deleted-wal.db-wal"));
+        let (main, wal) = (
+            fixture("sqlite-deleted-wal.db"),
+            fixture("sqlite-deleted-wal.db-wal"),
+        );
         let db = Database::open_with_wal(main, Some(&wal)).unwrap();
         assert_eq!(db.table("message").unwrap().rows.len(), 48);
         let rows = db.deleted_rows("message").unwrap();

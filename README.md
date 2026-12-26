@@ -53,11 +53,11 @@ The apps aren't signed yet, so the first time you open one:
 
 | From | What comes back |
 |---|---|
-| **SD cards and USB sticks** | Deleted photos, videos and documents, even after a quick format |
+| **SD cards and USB sticks** | Deleted photos (camera RAW too), videos and documents, even after a quick format |
 | **Hard drives** | Deleted files, often with their names and folders |
 | **iPhone** (on a cable) | Your photos, including **Recently Deleted** |
 | **Android** (on a cable) | Photos, videos and documents, including the gallery's **trash** |
-| **iPhone backups** | Photos, WhatsApp media, and **deleted text messages** |
+| **iPhone backups**, encrypted ones too | Photos, WhatsApp media, and **deleted text and WhatsApp messages** |
 | **Disk images** | Any `.img`, `.dd`, `.iso` or `.dmg`: drop it onto the window |
 
 Some things can't come back, with any app: photos removed from an iPhone's
@@ -129,8 +129,8 @@ systems, carving and phones. Contributions are welcome: start with
 [CONTRIBUTING.md](CONTRIBUTING.md). Please report security issues
 [privately](SECURITY.md).
 
-**Coming next:** signed apps, encrypted iPhone backups, and asking for
-administrator rights automatically on Windows and Linux.
+**Coming next:** signed apps, and asking for administrator rights
+automatically on Windows and Linux.
 
 ## License
 

@@ -10,7 +10,10 @@
 
 /// How many damaged copies to try: `FUZZ_N`, or `default`.
 pub fn rounds(default: u32) -> u32 {
-    std::env::var("FUZZ_N").ok().and_then(|n| n.parse().ok()).unwrap_or(default)
+    std::env::var("FUZZ_N")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(default)
 }
 
 /// xorshift64: tiny, deterministic, and good enough for picking bytes.
@@ -40,7 +43,11 @@ impl Rng {
         }
         let hot = hot.clamp(1, bytes.len());
         for _ in 0..1 + self.below(16) {
-            let at = if self.below(4) == 0 { self.below(bytes.len()) } else { self.below(hot) };
+            let at = if self.below(4) == 0 {
+                self.below(bytes.len())
+            } else {
+                self.below(hot)
+            };
             bytes[at] = match self.below(4) {
                 0 => 0xFF,
                 1 => 0x00,

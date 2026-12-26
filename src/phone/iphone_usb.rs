@@ -9,14 +9,14 @@ use std::collections::HashSet;
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-use idevice::afc::opcode::AfcFopenMode;
 use idevice::afc::AfcClient;
+use idevice::afc::opcode::AfcFopenMode;
 use idevice::lockdown::LockdownClient;
 use idevice::provider::UsbmuxdProvider;
 use idevice::usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection, UsbmuxdDevice};
 use idevice::{IdeviceError, IdeviceService};
 
-use super::{iphone::recently_deleted_in, Phone, PhoneFile, PhoneKind, PhoneStatus, Sink};
+use super::{Phone, PhoneFile, PhoneKind, PhoneStatus, Sink, iphone::recently_deleted_in};
 use crate::fs::Modified;
 
 const LABEL: &str = "Reclaimer";
@@ -26,16 +26,29 @@ const TRUST_TIMEOUT: Duration = Duration::from_secs(120);
 const CHUNK: usize = 1 << 20;
 
 pub async fn list() -> Vec<Phone> {
-    let Ok(mut mux) = UsbmuxdConnection::default().await else { return Vec::new() };
-    let Ok(devices) = mux.get_devices().await else { return Vec::new() };
+    let Ok(mut mux) = UsbmuxdConnection::default().await else {
+        return Vec::new();
+    };
+    let Ok(devices) = mux.get_devices().await else {
+        return Vec::new();
+    };
     let mut phones = Vec::new();
-    for device in devices.into_iter().filter(|d| matches!(d.connection_type, Connection::Usb)) {
+    for device in devices
+        .into_iter()
+        .filter(|d| matches!(d.connection_type, Connection::Usb))
+    {
         let trusted = mux.get_pair_record(&device.udid).await.is_ok();
         phones.push(Phone {
-            kind:   PhoneKind::IPhone,
-            name:   device_name(&device).await.unwrap_or_else(|| "iPhone".into()),
-            id:     device.udid,
-            status: if trusted { PhoneStatus::Ready } else { PhoneStatus::NeedsTrust },
+            kind: PhoneKind::IPhone,
+            name: device_name(&device)
+                .await
+                .unwrap_or_else(|| "iPhone".into()),
+            id: device.udid,
+            status: if trusted {
+                PhoneStatus::Ready
+            } else {
+                PhoneStatus::NeedsTrust
+            },
         });
     }
     phones
@@ -48,10 +61,16 @@ pub async fn diagnose() -> String {
         Ok(mut mux) => match mux.get_devices().await {
             Err(e) => format!("iPhone service (usbmuxd): reachable, but listing failed ({e})"),
             Ok(devices) => {
-                let mut out = format!("iPhone service (usbmuxd): reachable, {} device(s)", devices.len());
+                let mut out = format!(
+                    "iPhone service (usbmuxd): reachable, {} device(s)",
+                    devices.len()
+                );
                 for d in devices {
                     let trusted = mux.get_pair_record(&d.udid).await.is_ok();
-                    out += &format!("\n  {:?}  {}  trusted: {trusted}", d.connection_type, d.udid);
+                    out += &format!(
+                        "\n  {:?}  {}  trusted: {trusted}",
+                        d.connection_type, d.udid
+                    );
                 }
                 out
             }
@@ -73,11 +92,15 @@ fn provider(device: &UsbmuxdDevice) -> UsbmuxdProvider {
 }
 
 pub async fn recover(phone: &Phone, sink: &mut dyn Sink) -> io::Result<()> {
-    let mut mux = UsbmuxdConnection::default().await.map_err(|_| unreachable_mux())?;
-    let device = mux
-        .get_device(&phone.id)
+    let mut mux = UsbmuxdConnection::default()
         .await
-        .map_err(|_| io::Error::new(io::ErrorKind::NotFound, format!("{} was disconnected.", phone.name)))?;
+        .map_err(|_| unreachable_mux())?;
+    let device = mux.get_device(&phone.id).await.map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{} was disconnected.", phone.name),
+        )
+    })?;
 
     if mux.get_pair_record(&device.udid).await.is_err() {
         sink.stage("Unlock your iPhone and tap Trust\u{2026}");
@@ -86,11 +109,15 @@ pub async fn recover(phone: &Phone, sink: &mut dyn Sink) -> io::Result<()> {
 
     sink.stage("Reading the iPhone\u{2026}");
     let provider = provider(&device);
-    let mut afc = AfcClient::connect(&provider).await.map_err(|e| explain(e, &phone.name))?;
+    let mut afc = AfcClient::connect(&provider)
+        .await
+        .map_err(|e| explain(e, &phone.name))?;
 
     let trashed = photos_library(&mut afc).await;
     let mut files = Vec::new();
-    walk(&mut afc, MEDIA, &mut files).await.map_err(|e| explain(e, &phone.name))?;
+    walk(&mut afc, MEDIA, &mut files)
+        .await
+        .map_err(|e| explain(e, &phone.name))?;
     let files: Vec<(String, PhoneFile)> = files
         .into_iter()
         .map(|(path, size, modified)| {
@@ -110,7 +137,10 @@ pub async fn recover(phone: &Phone, sink: &mut dyn Sink) -> io::Result<()> {
     sink.listed(files.iter().map(|(_, f)| f.size).sum());
     for (path, file) in files {
         let destination = sink.destination(&file)?;
-        if download(&mut afc, &path, file.size, &destination).await.is_err() {
+        if download(&mut afc, &path, file.size, &destination)
+            .await
+            .is_err()
+        {
             let _ = std::fs::remove_file(&destination);
             continue; // e.g. deleted on the phone mid-copy
         }
@@ -129,13 +159,23 @@ async fn pair(mux: &mut UsbmuxdConnection, device: &UsbmuxdDevice) -> io::Result
     let host_id = host_id();
     let started = Instant::now();
     loop {
-        let mut lockdown = LockdownClient::connect(&provider(device)).await.map_err(|e| explain(e, "the iPhone"))?;
-        match lockdown.pair(host_id.clone(), buid.clone(), Some(LABEL)).await {
+        let mut lockdown = LockdownClient::connect(&provider(device))
+            .await
+            .map_err(|e| explain(e, "the iPhone"))?;
+        match lockdown
+            .pair(host_id.clone(), buid.clone(), Some(LABEL))
+            .await
+        {
             Ok(record) => {
                 let bytes = record.serialize().map_err(|e| explain(e, "the iPhone"))?;
-                return mux.save_pair_record(&device.udid, bytes).await.map_err(|e| explain(e, "the iPhone"));
+                return mux
+                    .save_pair_record(&device.udid, bytes)
+                    .await
+                    .map_err(|e| explain(e, "the iPhone"));
             }
-            Err(IdeviceError::PairingDialogResponsePending | IdeviceError::PasswordProtected) if started.elapsed() < TRUST_TIMEOUT => {
+            Err(IdeviceError::PairingDialogResponsePending | IdeviceError::PasswordProtected)
+                if started.elapsed() < TRUST_TIMEOUT =>
+            {
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
             Err(e) => return Err(explain(e, "the iPhone")),
@@ -144,7 +184,11 @@ async fn pair(mux: &mut UsbmuxdConnection, device: &UsbmuxdDevice) -> io::Result
 }
 
 /// Recursively lists files under `dir`: (path, size, modified).
-async fn walk(afc: &mut AfcClient, dir: &str, out: &mut Vec<(String, u64, Option<Modified>)>) -> Result<(), IdeviceError> {
+async fn walk(
+    afc: &mut AfcClient,
+    dir: &str,
+    out: &mut Vec<(String, u64, Option<Modified>)>,
+) -> Result<(), IdeviceError> {
     let mut pending = vec![dir.to_string()];
     while let Some(dir) = pending.pop() {
         for name in afc.list_dir(&dir).await? {
@@ -152,10 +196,16 @@ async fn walk(afc: &mut AfcClient, dir: &str, out: &mut Vec<(String, u64, Option
                 continue;
             }
             let path = format!("{dir}/{name}");
-            let Ok(info) = afc.get_file_info(&path).await else { continue };
+            let Ok(info) = afc.get_file_info(&path).await else {
+                continue;
+            };
             match info.st_ifmt.as_str() {
                 "S_IFDIR" => pending.push(path),
-                "S_IFREG" => out.push((path, info.size as u64, Some(Modified::Utc(info.modified.and_utc().timestamp())))),
+                "S_IFREG" => out.push((
+                    path,
+                    info.size as u64,
+                    Some(Modified::Utc(info.modified.and_utc().timestamp())),
+                )),
                 _ => {}
             }
         }
@@ -166,7 +216,9 @@ async fn walk(afc: &mut AfcClient, dir: &str, out: &mut Vec<(String, u64, Option
 /// Which photos are in Recently Deleted, from the phone's Photos library
 /// (and its write-ahead log, where the latest changes live).
 async fn photos_library(afc: &mut AfcClient) -> HashSet<String> {
-    let Some(db) = read_whole(afc, PHOTOS_LIBRARY).await else { return HashSet::new() };
+    let Some(db) = read_whole(afc, PHOTOS_LIBRARY).await else {
+        return HashSet::new();
+    };
     let wal = read_whole(afc, &format!("{PHOTOS_LIBRARY}-wal")).await;
     recently_deleted_in(db, wal.as_deref())
 }
@@ -178,9 +230,17 @@ async fn read_whole(afc: &mut AfcClient, path: &str) -> Option<Vec<u8>> {
     bytes
 }
 
-async fn download(afc: &mut AfcClient, path: &str, size: u64, to: &std::path::Path) -> io::Result<()> {
+async fn download(
+    afc: &mut AfcClient,
+    path: &str,
+    size: u64,
+    to: &std::path::Path,
+) -> io::Result<()> {
     let mut out = io::BufWriter::new(std::fs::File::create(to)?);
-    let mut file = afc.open(path, AfcFopenMode::RdOnly).await.map_err(io::Error::other)?;
+    let mut file = afc
+        .open(path, AfcFopenMode::RdOnly)
+        .await
+        .map_err(io::Error::other)?;
     let mut written = 0u64;
     while written < size {
         let chunk = file.read_n(CHUNK).await.map_err(io::Error::other)?;
@@ -200,11 +260,23 @@ fn host_id() -> String {
     let mut bytes = [0u8; 16];
     for half in bytes.chunks_mut(8) {
         let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
+        h.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+        );
         half.copy_from_slice(&h.finish().to_le_bytes());
     }
     let hex: String = bytes.iter().map(|b| format!("{b:02X}")).collect();
-    format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
 }
 
 fn unreachable_mux() -> io::Error {
@@ -221,10 +293,25 @@ fn unreachable_mux() -> io::Error {
 /// Turns protocol errors into something a person can act on.
 fn explain(error: IdeviceError, phone: &str) -> io::Error {
     let (kind, message) = match error {
-        IdeviceError::PasswordProtected => (io::ErrorKind::PermissionDenied, format!("Unlock {phone} and try again.")),
-        IdeviceError::UserDeniedPairing => (io::ErrorKind::PermissionDenied, format!("{phone} didn\u{2019}t trust this computer. Unplug it, plug it back in, and tap Trust.")),
-        IdeviceError::PairingDialogResponsePending => (io::ErrorKind::TimedOut, format!("{phone} is still waiting for you to tap Trust.")),
-        other => (io::ErrorKind::Other, format!("Couldn\u{2019}t read {phone}: {other}")),
+        IdeviceError::PasswordProtected => (
+            io::ErrorKind::PermissionDenied,
+            format!("Unlock {phone} and try again."),
+        ),
+        IdeviceError::UserDeniedPairing => (
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{phone} didn\u{2019}t trust this computer. Unplug it, plug it \
+                 back in, and tap Trust."
+            ),
+        ),
+        IdeviceError::PairingDialogResponsePending => (
+            io::ErrorKind::TimedOut,
+            format!("{phone} is still waiting for you to tap Trust."),
+        ),
+        other => (
+            io::ErrorKind::Other,
+            format!("Couldn\u{2019}t read {phone}: {other}"),
+        ),
     };
     io::Error::new(kind, message)
 }
@@ -239,4 +326,3 @@ mod tests {
         assert_ne!(id, super::host_id());
     }
 }
-

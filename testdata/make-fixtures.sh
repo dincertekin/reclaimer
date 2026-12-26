@@ -2,7 +2,7 @@
 # Rebuilds the filesystem fixtures (macOS only):  ./testdata/make-fixtures.sh
 #
 # Each image holds a GPT partition with one filesystem, where:
-#   /DCIM/IMG_0001.JPG                      deleted (photo 1 from test.img)
+#   /DCIM/IMG_0001.JPG                      deleted (photo 1 from photos.img)
 #   /Holiday Photos/Puppy and kitten.jpg    deleted, with its folder (photo 2)
 #   /notes.txt                              still there
 # Images are trimmed after the last used byte (and the backup GPT dropped)
@@ -10,8 +10,8 @@
 set -eu
 cd "$(dirname "$0")"
 WORK=$(mktemp -d)
-dd if=../test.img of="$WORK/IMG_0001.JPG" bs=1 skip=1024 count=94978 2>/dev/null
-dd if=../test.img of="$WORK/Puppy and kitten.jpg" bs=1 skip=102400 count=42355 2>/dev/null
+dd if=photos.img of="$WORK/IMG_0001.JPG" bs=1 skip=1024 count=94978 2>/dev/null
+dd if=photos.img of="$WORK/Puppy and kitten.jpg" bs=1 skip=102400 count=42355 2>/dev/null
 printf 'Shopping list: milk, bread\n' > "$WORK/notes.txt"
 
 make() { # <ExFAT|MS-DOS> <size> <name>
