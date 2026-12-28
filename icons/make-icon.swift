@@ -3,10 +3,7 @@
 //
 // Usage (macOS):  swift icons/make-icon.swift icons
 //
-// Also writes .github/assets/banner.png (1280×640): the README banner and
-// GitHub's social preview image. It shows the README's results screenshot,
-// so regenerate that first:
-//   RECLAIMER_README_SHOTS=.github/assets cargo test readme_screenshots -- --ignored
+// Also writes .github/assets/banner.png (1280×640), GitHub's social preview.
 //
 // The mark, "Fragments": four blocks, the last one sliding back into place,
 // which is what Reclaimer does: it puts files back together from the
@@ -121,9 +118,8 @@ for (size, image) in zip(sizes, images) {
 }
 images.forEach { ico.append($0) }
 try ico.write(to: out.appendingPathComponent("icon.ico"))
-// Banner (README and GitHub's social preview): dark, so it stands out on a
-// white page, with a headline on the left and the real app, from the README
-// screenshot, running off the edge on the right.
+
+// Banner (GitHub's social preview): the mark, the name and one line, centred.
 func banner() -> CGImage {
     let (w, h) = (1280, 640)
     let ctx = CGContext(
@@ -135,65 +131,38 @@ func banner() -> CGImage {
     ctx.setFillColor(background)
     ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
 
-    let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-
-    // The app, tilted out of the frame at the bottom right. CoreGraphics
+    // The mark in white and blue, on the icon's 524-unit grid. CoreGraphics
     // counts y from the bottom.
-    let shot = here.appendingPathComponent("../.github/assets/screenshot-results.png")
-    if let source = CGImageSourceCreateWithURL(shot as CFURL, nil),
-       let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
-        let width: CGFloat = 820
-        let frame = CGRect(x: 600, y: -90, width: width, height: width * CGFloat(image.height) / CGFloat(image.width))
-        let window = CGPath(roundedRect: frame, cornerWidth: 18, cornerHeight: 18, transform: nil)
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: -24), blur: 60, color: gray(0, 0.6))
-        ctx.addPath(window)
-        ctx.setFillColor(gray(255))
-        ctx.fillPath()
-        ctx.restoreGState()
-        ctx.saveGState()
-        ctx.addPath(window)
-        ctx.clip()
-        ctx.draw(image, in: frame)
-        ctx.restoreGState()
-        ctx.addPath(window)
-        ctx.setStrokeColor(gray(255, 0.12))
-        ctx.setLineWidth(2)
-        ctx.strokePath()
-    }
-
-    // The system font, as in the app.
-    func text(_ string: String, weight: NSFont.Weight, size: CGFloat, color: CGColor, x: CGFloat, baseline: CGFloat) {
-        let attributes: [NSAttributedString.Key: Any] = [
-            NSAttributedString.Key(kCTFontAttributeName as String): NSFont.systemFont(ofSize: size, weight: weight),
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
-        ]
-        ctx.textPosition = CGPoint(x: x, y: baseline)
-        CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: attributes)), ctx)
-    }
-
-    // The mark in white and blue, then the name.
-    let x: CGFloat = 72
-    let unit: CGFloat = 40 / 524
+    let markSize: CGFloat = 200
+    let unit = markSize / 524
+    let markLeft = (CGFloat(w) - markSize) / 2
+    let markTop: CGFloat = 520
     for (col, row, color) in [(0, 0, gray(255)), (1, 0, gray(255)), (0, 1, gray(255)), (1, 1, brightBlue)] as [(CGFloat, CGFloat, CGColor)] {
         let shift: CGFloat = (col == 1 && row == 1) ? 60 : 0
-        let left = x + (col * 260 + shift) * unit
-        let top = 548 - (row * 260 + shift) * unit
+        let left = markLeft + (col * 260 + shift) * unit
+        let top = markTop - (row * 260 + shift) * unit
         ctx.addPath(CGPath(roundedRect: CGRect(x: left, y: top - 204 * unit, width: 204 * unit, height: 204 * unit),
                            cornerWidth: 52 * unit, cornerHeight: 52 * unit, transform: nil))
         ctx.setFillColor(color)
         ctx.fillPath()
     }
-    text("Reclaimer", weight: .semibold, size: 28, color: gray(255), x: x + 56, baseline: 518)
 
-    text("Deleted it?", weight: .semibold, size: 76, color: gray(255), x: x - 4, baseline: 400)
-    text("Get it back.", weight: .semibold, size: 76, color: brightBlue, x: x - 4, baseline: 312)
-    text("Free recovery for photos, videos and files", weight: .regular, size: 23, color: gray(0xB4), x: x, baseline: 236)
-    text("from SD cards, USB drives, disks and phones.", weight: .regular, size: 23, color: gray(0xB4), x: x, baseline: 202)
-    text("Open source  ·  macOS  ·  Windows  ·  Linux", weight: .semibold, size: 18, color: gray(0x86), x: x, baseline: 96)
+    // The system font, as in the app.
+    func centered(_ string: String, weight: NSFont.Weight, size: CGFloat, color: CGColor, baseline: CGFloat) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): NSFont.systemFont(ofSize: size, weight: weight),
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): color,
+        ]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: attributes))
+        let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+        ctx.textPosition = CGPoint(x: (CGFloat(w) - width) / 2, y: baseline)
+        CTLineDraw(line, ctx)
+    }
+    centered("Reclaimer", weight: .semibold, size: 84, color: gray(255), baseline: 206)
+    centered("Get your deleted photos, videos and files back.", weight: .regular, size: 34, color: gray(0xB4), baseline: 136)
     return ctx.makeImage()!
 }
 let assets = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../.github/assets")
 try png(banner()).write(to: assets.appendingPathComponent("banner.png"))
 
-print("Wrote icon.png, icon.icns, icon.ico to \(out.path), and the README banner")
+print("Wrote icon.png, icon.icns, icon.ico to \(out.path), and banner.png")

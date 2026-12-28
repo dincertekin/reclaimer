@@ -52,6 +52,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 # Ad-hoc signature: required to run on Apple silicon. Not notarized, so
-# the first launch on another Mac needs right-click → Open.
+# the first launch on another Mac needs System Settings → Privacy & Security → Open Anyway.
 codesign --force --sign - "$APP"
 echo "Built $APP"

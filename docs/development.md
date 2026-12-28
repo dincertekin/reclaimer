@@ -127,9 +127,10 @@ from the Actions tab; the pictures are attached to the run.
 
 ## Icon and banner
 
-Both are drawn in code. On macOS, `swift icons/make-icon.swift icons`
+The icon and banner are drawn in code. On macOS, `swift icons/make-icon.swift icons`
 regenerates `icon.png`, `icon.icns`, `icon.ico` and
-`.github/assets/banner.png` (also used as GitHub's social preview).
+`.github/assets/banner.png` (GitHub's social preview). The README's logo is the same
+mark as `logo.svg` and `logo-dark.svg` in `.github/assets/`, edited by hand.
 
 ## Building the app
 
@@ -141,7 +142,8 @@ regenerates `icon.png`, `icon.icns`, `icon.ico` and
 
 `./packaging/macos/build-app.sh --universal` makes one app for both Apple
 silicon and Intel Macs. The macOS app is signed ad hoc, not notarized: on
-another Mac, open it the first time with right-click → Open.
+another Mac, open it once, then allow it in System Settings → Privacy &
+Security → Open Anyway.
 
 ## Releasing
 

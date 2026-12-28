@@ -1,6 +1,11 @@
-<p align="center">
-  <img src=".github/assets/banner.png" alt="Reclaimer: recover deleted photos, videos and files from disks, SD cards, USB drives and phones" width="100%">
-</p>
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
+    <img src=".github/assets/logo.svg" alt="Reclaimer logo" width="160">
+  </picture>
+  <h1>Reclaimer</h1>
+  <p>Get your deleted photos, videos and files back.</p>
+</div>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-111827" alt="MIT license"></a>
@@ -17,11 +22,16 @@
 
 ---
 
-**Reclaimer gets back the photos, videos and files you deleted.** It's free,
-open source, and works on Mac, Windows and Linux.
+Reclaimer recovers deleted files from drives, SD cards, USB sticks and phones.
+It's free, open source, and works on Mac, Windows and Linux.
 
 Choose a drive, card or phone, press **Scan**, and your files come back,
 with their real names and folders whenever the drive still remembers them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-choose-dark.png">
+  <img alt="Reclaimer's first screen: an SD card selected and ready to scan, with two phones and a disk image as other choices" src=".github/assets/screenshot-choose.png">
+</picture>
 
 - **Simple.** One screen to choose, one button to scan.
 - **Safe.** It only reads your drive, never changes it. Nothing leaves your computer.
@@ -46,7 +56,8 @@ with their real names and folders whenever the drive still remembers them.
 
 The apps aren't signed yet, so the first time you open one:
 
-- **Mac:** right-click Reclaimer and choose **Open**.
+- **Mac:** open it once and close the warning, then go to **System Settings →
+  Privacy & Security** and click **Open Anyway**.
 - **Windows:** click **More info**, then **Run anyway**.
 
 ## What can it recover?
