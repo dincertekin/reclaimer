@@ -129,7 +129,8 @@ from the Actions tab; the pictures are attached to the run.
 
 The icon and banner are drawn in code. On macOS, `swift icons/make-icon.swift icons`
 regenerates `icon.png`, `icon.icns`, `icon.ico` and
-`.github/assets/banner.png` (GitHub's social preview). The README's logo is the same
+`.github/assets/banner.png` (the social preview for GitHub and
+LinkedIn, with the text inside the central square so crops don't cut it). The README's logo is the same
 mark as `logo.svg` and `logo-dark.svg` in `.github/assets/`, edited by hand.
 
 ## Building the app

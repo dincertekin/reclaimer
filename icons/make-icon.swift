@@ -3,7 +3,8 @@
 //
 // Usage (macOS):  swift icons/make-icon.swift icons
 //
-// Also writes .github/assets/banner.png (1280×640), GitHub's social preview.
+// Also writes .github/assets/banner.png (2560×1280), the social preview for
+// GitHub and LinkedIn.
 //
 // The mark, "Fragments": four blocks, the last one sliding back into place,
 // which is what Reclaimer does: it puts files back together from the
@@ -119,21 +120,42 @@ for (size, image) in zip(sizes, images) {
 images.forEach { ico.append($0) }
 try ico.write(to: out.appendingPathComponent("icon.ico"))
 
-// Banner (GitHub's social preview): the mark, the name and one line, centred.
+// Banner (social preview): the mark, the name and one line, over the app's map
+// of the drive. Sites crop it differently (LinkedIn even to a square), so
+// everything that matters stays in the central 640×640; only map squares are
+// lost. Laid out on 1280×640 points and drawn at twice that, to stay sharp.
 func banner() -> CGImage {
     let (w, h) = (1280, 640)
     let ctx = CGContext(
-        data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+        data: nil, width: w * 2, height: h * 2, bitsPerComponent: 8, bytesPerRow: 0,
         space: CGColorSpace(name: CGColorSpace.sRGB)!,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.scaleBy(x: 2, y: 2)
     let background = CGColor(srgbRed: 0x0E / 255, green: 0x11 / 255, blue: 0x16 / 255, alpha: 1)
     let brightBlue = CGColor(srgbRed: 0x5B / 255, green: 0x9B / 255, blue: 0xFF / 255, alpha: 1)
     ctx.setFillColor(background)
     ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
 
+    // The map: 32 × 16 squares, left clear behind the text. Each run is a
+    // recovered file: row from the bottom, first column, length.
+    let runs = [(14, 3, 9), (13, 0, 5), (10, 1, 5), (6, 0, 4), (3, 2, 6), (1, 8, 11),
+                (14, 21, 6), (11, 26, 6), (8, 25, 4), (5, 27, 5), (2, 24, 7), (1, 24, 3)]
+    let pitch: CGFloat = 40
+    let clear = CGRect(x: 320, y: 80, width: 640, height: 480)
+    for row in 0..<16 {
+        for column in 0..<32 {
+            let square = CGRect(x: CGFloat(column) * pitch + 4, y: CGFloat(row) * pitch + 4, width: 32, height: 32)
+            if square.intersects(clear) { continue }
+            let found = runs.contains { $0.0 == row && ($0.1..<($0.1 + $0.2)).contains(column) }
+            ctx.addPath(CGPath(roundedRect: square, cornerWidth: 8, cornerHeight: 8, transform: nil))
+            ctx.setFillColor(found ? brightBlue : gray(255, 0.07))
+            ctx.fillPath()
+        }
+    }
+
     // The mark in white and blue, on the icon's 524-unit grid. CoreGraphics
     // counts y from the bottom.
-    let markSize: CGFloat = 200
+    let markSize: CGFloat = 164
     let unit = markSize / 524
     let markLeft = (CGFloat(w) - markSize) / 2
     let markTop: CGFloat = 520
@@ -158,8 +180,9 @@ func banner() -> CGImage {
         ctx.textPosition = CGPoint(x: (CGFloat(w) - width) / 2, y: baseline)
         CTLineDraw(line, ctx)
     }
-    centered("Reclaimer", weight: .semibold, size: 84, color: gray(255), baseline: 206)
-    centered("Get your deleted photos, videos and files back.", weight: .regular, size: 34, color: gray(0xB4), baseline: 136)
+    centered("Reclaimer", weight: .semibold, size: 104, color: gray(255), baseline: 238)
+    centered("Get your deleted photos,", weight: .medium, size: 42, color: gray(0xC8), baseline: 172)
+    centered("videos and files back.", weight: .medium, size: 42, color: gray(0xC8), baseline: 120)
     return ctx.makeImage()!
 }
 let assets = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../.github/assets")
